@@ -159,7 +159,7 @@
           <p class="muted note">Waiting for you to enter it… The code works for about {linkMinutes} more minute{linkMinutes === 1 ? "" : "s"}.</p>
           <div class="row buttons">
             <button class="primary" onclick={() => api.openUrl("https://plex.tv/link")}>Open plex.tv/link</button>
-            <button onclick={async () => (store.snap = await api.plexLinkCancel())}>Cancel</button>
+            <button onclick={() => store.run(async () => (store.snap = await api.plexLinkCancel()))}>Cancel</button>
           </div>
         {:else}
           {#if acct.error}<div class="notice err">{acct.error}</div>{/if}
@@ -176,7 +176,7 @@
           that owns it.
         </div>
         <div class="row buttons">
-          <button onclick={async () => (store.snap = await api.plexLogout())}>Sign out</button>
+          <button onclick={() => store.run(async () => (store.snap = await api.plexLogout()))}>Sign out</button>
           <button onclick={() => api.plexRefresh()}>Check again</button>
         </div>
       </section>
@@ -191,7 +191,7 @@
           </div>
           <div class="row">
             <button class="small" onclick={() => store.run(() => api.plexRescan(), "Scanning libraries")}>Scan all</button>
-            <button class="small" onclick={async () => (store.snap = await api.plexLogout())}>Sign out</button>
+            <button class="small" onclick={() => store.run(async () => (store.snap = await api.plexLogout()))}>Sign out</button>
           </div>
         </div>
         {#if libError}<div class="notice err">{libError}</div>{/if}

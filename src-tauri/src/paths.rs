@@ -176,12 +176,17 @@ pub fn restrict_dir(path: &std::path::Path) {
 
 /// Write via a temp file + rename so a crash never leaves a half-written file.
 pub fn write_atomic(path: &std::path::Path, contents: &[u8]) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!(
-        "{}.tmp",
-        path.extension().and_then(|e| e.to_str()).unwrap_or("")
+        "{}.{}.{}.tmp",
+        path.extension().and_then(|e| e.to_str()).unwrap_or(""),
+        std::process::id(),
+        seq
     ));
     std::fs::write(&tmp, contents).map_err(|e| format!("write {}: {e}", tmp.display()))?;
     #[cfg(unix)]
@@ -189,7 +194,11 @@ pub fn write_atomic(path: &std::path::Path, contents: &[u8]) -> Result<(), Strin
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
-    std::fs::rename(&tmp, path).map_err(|e| format!("rename to {}: {e}", path.display()))
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("rename to {}: {e}", path.display()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

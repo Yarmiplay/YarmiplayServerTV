@@ -383,6 +383,11 @@ impl ServerState {
         ids.len()
     }
 
+    /// Current access mode.
+    pub fn access_mode(&self) -> SyncplayAccess {
+        self.opts.access
+    }
+
     /// Password mode: add a device that joined with the password to the approved list.
     pub fn auto_approve_password(&self) -> bool {
         self.opts.auto_approve_password
@@ -401,6 +406,28 @@ impl ServerState {
             None => Err("Password required".into()),
             Some(p) if !p.eq_ignore_ascii_case(expected) => Err("Wrong password supplied".into()),
             Some(_) => Ok(()),
+        }
+    }
+
+    /// Re-verify access policy right before login after an async handshake.
+    pub fn verify_post_handshake(&self, hello: &Value, device_approved: bool) -> Result<(), String> {
+        match self.opts.access {
+            SyncplayAccess::Open => Ok(()),
+            SyncplayAccess::PasswordOnly => self.password_ok(hello),
+            SyncplayAccess::Password => {
+                if device_approved {
+                    Ok(())
+                } else {
+                    self.password_ok(hello)
+                }
+            }
+            SyncplayAccess::Approved => {
+                if !self.opts.vanilla_mode && device_approved {
+                    Ok(())
+                } else {
+                    Err(APPROVED_ONLY.into())
+                }
+            }
         }
     }
 
@@ -1429,7 +1456,13 @@ impl ServerState {
             let w = &self.watchers[&id];
             (w.name.clone(), w.room.clone())
         };
-        if !self.can_control(id) {
+        let valid_index = self.rooms.get(&room_name).is_some_and(|room| {
+            index.is_null()
+                || index
+                    .as_u64()
+                    .is_some_and(|i| (i as usize) < room.playlist.len())
+        });
+        if !self.can_control(id) || !valid_index {
             if let Some(room) = self.rooms.get(&room_name) {
                 self.watchers[&id].send_set(
                     json!({ "playlistIndex": { "user": room_name, "index": room.playlist_index } }),
@@ -1495,7 +1528,12 @@ impl ServerState {
                 }
             }
             if let Some(ps) = state.get("playstate") {
-                position = Some(ps.get("position").and_then(Value::as_f64).unwrap_or(0.0));
+                position = Some(
+                    ps.get("position")
+                        .and_then(Value::as_f64)
+                        .filter(|p| p.is_finite() && *p >= 0.0)
+                        .unwrap_or(0.0),
+                );
                 paused = ps.get("paused").and_then(Value::as_bool);
                 do_seek = ps.get("doSeek").and_then(Value::as_bool);
             }
@@ -1598,7 +1636,9 @@ impl ServerState {
             .unwrap_or(&current)
             .to_string();
         if managed::is_controlled(&room_name).is_none() {
-            let new_name = managed::controlled_name(&room_name, password, &self.opts.room_salt);
+            let max_base = MAX_ROOM_NAME_LENGTH.saturating_sub(managed::CONTROLLED_SUFFIX_LENGTH);
+            let base = truncate(&room_name, max_base);
+            let new_name = managed::controlled_name(&base, password, &self.opts.room_salt);
             self.watchers[&id].send_set(
                 json!({ "newControlledRoom": { "password": password, "roomName": new_name } }),
             );
@@ -1746,6 +1786,7 @@ impl ServerState {
 
     /// Close every connection (server stopping).
     pub fn close_all(&mut self) {
+        self.close_voice_all("server");
         for w in self.watchers.values() {
             let _ = w.tx.send(Out::Close);
         }
@@ -3127,6 +3168,51 @@ mod tests {
             "full"
         );
         drop(last);
+    }
+
+    #[test]
+    fn long_managed_room_names_fit_within_max_length() {
+        let mut s = ServerState::new(managed_opts());
+        let long_room = "a_very_long_room_name_over_21_chars";
+        assert_eq!(long_room.chars().count(), 35);
+        let mut a = join(&mut s, 1, "alice", long_room, 0.0);
+        drain(&mut a);
+        auth(&mut s, 1, Some(long_room), PW, 1.0);
+        let out = drain(&mut a);
+        let created = find(&out, "newControlledRoom");
+        let name = created[0]["roomName"].as_str().unwrap().to_string();
+        assert!(name.chars().count() <= MAX_ROOM_NAME_LENGTH, "{name}");
+        assert!(managed::is_controlled(&name).is_some(), "{name}");
+        assert!(managed::check(&name, PW, SALT), "{name}");
+    }
+
+    #[test]
+    fn invalid_playlist_index_is_rejected() {
+        let mut s = ServerState::new(SyncplayOptions::default());
+        let mut a = join(&mut s, 1, "alice", "movie", 0.0);
+        drain(&mut a);
+        s.handle_message(
+            1,
+            &msg(json!({ "Set": { "playlistChange": { "files": ["a.mkv", "b.mkv"] } } })),
+            1.0,
+        );
+        drain(&mut a);
+        s.handle_message(
+            1,
+            &msg(json!({ "Set": { "playlistIndex": { "index": 1 } } })),
+            1.1,
+        );
+        drain(&mut a);
+        // Out-of-bounds and arbitrary JSON values must be rejected and reverted.
+        for bad in [json!(99), json!(-1), json!({ "evil": [1, 2, 3] })] {
+            s.handle_message(
+                1,
+                &msg(json!({ "Set": { "playlistIndex": { "index": bad } } })),
+                1.2,
+            );
+            let out = drain(&mut a);
+            assert_eq!(out[0]["Set"]["playlistIndex"]["index"], json!(1));
+        }
     }
 }
 

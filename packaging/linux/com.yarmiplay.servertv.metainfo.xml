@@ -77,6 +77,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.1.6" date="2026-12-01">
+      <description>
+        <p>Security, relay, Syncplay, TLS, Jellyfin, Plex, and UI bug fixes: harden subtitle/MAL passthrough against SSRF, redirects, path traversal, and unbounded payloads; fix relay chunk pin leaks and prefetch cache thrashing; enforce Syncplay login timeouts, bounded reads/offers, and live access-mode checks; fix TLS LAN domain issuance and renewal backoff; fix Jellyfin sign-out, episode codes, Plex 404 handling, and settings save races.</p>
+      </description>
+    </release>
     <release version="2.1.5" date="2026-11-26">
       <description>
         <p>Priority-aware relay scheduling for background playlist pre-downloading (active streams always preempt background prefetching and stay protected from cache eviction), plus a rate-limited online subtitle passthrough (/yarmiplay/subs/*) for browser clients. Pairs with YarmiplayTV 3.3.0.</p>

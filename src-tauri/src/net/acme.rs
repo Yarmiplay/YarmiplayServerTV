@@ -806,25 +806,41 @@ async fn challenge_errors(order: &mut Order) -> String {
     }
 }
 
+/// Whether `cert_names` covers every requested name (case-insensitively).
+pub fn names_covered(cert_names: &[String], wanted: &[String]) -> bool {
+    wanted
+        .iter()
+        .all(|n| cert_names.iter().any(|x| x.eq_ignore_ascii_case(n)))
+}
+
 /// A cached certificate does unless it's due for renewal or misses a name
 /// (a LAN name added since the last order needs a new certificate).
 fn cached_is_enough(c: &IssuedCert, names: &[String], now: i64) -> bool {
-    !c.needs_renewal(now)
-        && names
-            .iter()
-            .all(|n| c.names.iter().any(|x| x.eq_ignore_ascii_case(n)))
+    !c.needs_renewal(now) && names_covered(&c.names, names)
 }
 
 /// Reuse a cached certificate unless it is due for renewal (or `force`), else issue a new one.
 /// A failed renewal keeps serving the cached certificate while it is still valid.
 pub async fn load_or_issue(opts: &AcmeOptions, force: bool) -> Result<IssuedCert, String> {
+    load_or_issue_with_error(opts, force)
+        .await
+        .map(|(cert, _)| cert)
+}
+
+/// Like [`load_or_issue`], also returning the renewal error when a still-valid
+/// cached certificate is kept as a fallback so callers can report the error
+/// and back off before retrying.
+pub async fn load_or_issue_with_error(
+    opts: &AcmeOptions,
+    force: bool,
+) -> Result<(IssuedCert, Option<String>), String> {
     let host = opts.validation.host();
     let now = unix_now();
     let cached = load_cached(opts);
     if let Some(c) = &cached {
         if !force && cached_is_enough(c, &opts.names(), now) {
             info!(%host, not_after = c.not_after, "using cached certificate");
-            return Ok(c.clone());
+            return Ok((c.clone(), None));
         }
     }
     match issue(opts).await {
@@ -832,12 +848,12 @@ pub async fn load_or_issue(opts: &AcmeOptions, force: bool) -> Result<IssuedCert
             let issued = parse_cert(&cert_pem, &key_pem, &host)?;
             save_cert(opts, &cert_pem, &key_pem)?;
             info!(%host, not_after = issued.not_after, staging = opts.staging, "certificate issued");
-            Ok(issued)
+            Ok((issued, None))
         }
         Err(e) => match cached {
             Some(c) if now < c.not_after => {
                 warn!(%host, error = %e, "renewal failed, keeping the cached certificate");
-                Ok(c)
+                Ok((c, Some(e)))
             }
             _ => Err(e),
         },

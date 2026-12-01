@@ -946,17 +946,41 @@ pub async fn read_record<R: AsyncRead + Unpin>(
             reader.read_exact(&mut pkt).await?;
             return Ok(Some(Record::Voice(pkt)));
         }
-        let mut line = String::new();
-        let n = reader.read_line(&mut line).await?;
-        if n == 0 {
-            return Ok(None);
+        let mut raw = Vec::new();
+        loop {
+            let buf = reader.fill_buf().await?;
+            if buf.is_empty() {
+                if raw.is_empty() {
+                    return Ok(None);
+                }
+                break;
+            }
+            if let Some(nl) = buf.iter().position(|&b| b == b'\n') {
+                let take = nl + 1;
+                if raw.len().saturating_add(take) > super::protocol::MAX_LINE_LENGTH {
+                    reader.consume(take);
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "line too long",
+                    ));
+                }
+                raw.extend_from_slice(&buf[..take]);
+                reader.consume(take);
+                break;
+            }
+            let take = buf.len();
+            if raw.len().saturating_add(take) > super::protocol::MAX_LINE_LENGTH {
+                reader.consume(take);
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "line too long",
+                ));
+            }
+            raw.extend_from_slice(buf);
+            reader.consume(take);
         }
-        if line.len() > super::protocol::MAX_LINE_LENGTH {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "line too long",
-            ));
-        }
+        let line = String::from_utf8(raw)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let text = line.trim();
         if text.is_empty() {
             continue;
@@ -973,7 +997,9 @@ impl VoiceRuntime {
         }
     }
 
-    pub fn shutdown(self) {}
+    pub fn shutdown(self) {
+        let _ = self.hub.close_all();
+    }
 }
 
 /// Legacy browser media socket on the Syncplay port (`GET /yarmiplay/voice`).
@@ -985,37 +1011,68 @@ pub async fn serve_ws(socket: axum::extract::ws::WebSocket, hub: Arc<VoiceHub>, 
     use tokio::sync::mpsc::unbounded_channel;
     let (tx, mut rx) = unbounded_channel::<Vec<u8>>();
     let (mut sink, mut stream) = socket.split();
-    let writer = tokio::spawn(async move {
-        while let Some(pkt) = rx.recv().await {
-            if sink.send(Message::Binary(pkt.into())).await.is_err() {
+    let mut writer = tokio::spawn(async move {
+        let mut queue = VoiceQueue::default();
+        let mut open = true;
+        loop {
+            if open && queue.is_empty() {
+                match rx.recv().await {
+                    Some(pkt) => queue.push(std::time::Instant::now(), pkt),
+                    None => open = false,
+                }
+            }
+            while open {
+                match rx.try_recv() {
+                    Ok(pkt) => queue.push(std::time::Instant::now(), pkt),
+                    Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+                    Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => open = false,
+                }
+            }
+            let Some(pkt) = queue.pop(std::time::Instant::now()) else {
+                if open {
+                    continue;
+                }
+                break;
+            };
+            let sent = tokio::time::timeout(
+                super::server::WRITE_STALL,
+                sink.send(Message::Binary(pkt.into())),
+            )
+            .await;
+            if !matches!(sent, Ok(Ok(()))) {
                 error!("voice relay failed to write a frame on the legacy voice WebSocket");
                 break;
             }
         }
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), sink.close()).await;
     });
     let mut generation = None;
-    while let Some(item) = stream.next().await {
-        match item {
-            Ok(Message::Binary(b)) => {
-                if packet_token(&b) != Some(token) {
-                    hub.note_drop("voice relay dropped a legacy WebSocket frame: token mismatch");
-                    continue;
+    loop {
+        tokio::select! {
+            _ = &mut writer => break,
+            item = stream.next() => match item {
+                Some(Ok(Message::Binary(b))) => {
+                    if packet_token(&b) != Some(token) {
+                        hub.note_drop("voice relay dropped a legacy WebSocket frame: token mismatch");
+                        continue;
+                    }
+                    if let Some(gen) = hub.ingest(&b, Some((&tx, generation))) {
+                        generation = Some(gen);
+                    }
                 }
-                if let Some(gen) = hub.ingest(&b, Some((&tx, generation))) {
-                    generation = Some(gen);
+                Some(Ok(Message::Close(_))) | None => break,
+                Some(Err(e)) => {
+                    error!(error = %e, "voice relay legacy WebSocket failed");
+                    break;
                 }
+                Some(Ok(_)) => {}
             }
-            Ok(Message::Close(_)) => break,
-            Err(e) => {
-                error!(error = %e, "voice relay legacy WebSocket failed");
-                break;
-            }
-            _ => {}
         }
     }
     if let Some(gen) = generation {
         hub.detach_sender(token, gen);
     }
+    drop(tx);
     writer.abort();
 }
 

@@ -135,11 +135,14 @@ impl PlexTv {
         }
     }
 
-    async fn send(rb: reqwest::RequestBuilder, what: &str) -> Result<reqwest::Response, String> {
+    async fn send_status(
+        rb: reqwest::RequestBuilder,
+        what: &str,
+    ) -> Result<reqwest::Response, (Option<reqwest::StatusCode>, String)> {
         let resp = rb
             .send()
             .await
-            .map_err(|e| format!("{what}: plex.tv is not reachable ({e})"))?;
+            .map_err(|e| (None, format!("{what}: plex.tv is not reachable ({e})")))?;
         let status = resp.status();
         if status.is_success() {
             return Ok(resp);
@@ -151,11 +154,16 @@ impl PlexTv {
                 .and_then(Value::as_str)
                 .map(str::to_string)
         });
-        Err(match (status.as_u16(), message) {
+        let text = match (status.as_u16(), message) {
             (401, _) => format!("{what}: not signed in to plex.tv (401)"),
             (_, Some(m)) => format!("{what}: {m}"),
             _ => format!("{what}: {status}"),
-        })
+        };
+        Err((Some(status), text))
+    }
+
+    async fn send(rb: reqwest::RequestBuilder, what: &str) -> Result<reqwest::Response, String> {
+        Self::send_status(rb, what).await.map_err(|(_, e)| e)
     }
 
     async fn json(rb: reqwest::RequestBuilder, what: &str) -> Result<Value, String> {
@@ -281,10 +289,10 @@ impl PlexTv {
             reqwest::Method::GET,
             &format!("/api/v2/shared_servers/{share_id}"),
         );
-        match Self::send(rb, "Plex share").await {
+        match Self::send_status(rb, "Plex share").await {
             Ok(_) => Ok(true),
-            Err(e) if e.ends_with("404 Not Found") => Ok(false),
-            Err(e) => Err(e),
+            Err((Some(reqwest::StatusCode::NOT_FOUND), _)) => Ok(false),
+            Err((_, e)) => Err(e),
         }
     }
 
@@ -293,11 +301,11 @@ impl PlexTv {
             reqwest::Method::DELETE,
             &format!("/api/v2/shared_servers/{share_id}"),
         );
-        match Self::send(rb, "Plex share").await {
+        match Self::send_status(rb, "Plex share").await {
             Ok(_) => Ok(()),
             // Already gone (the friend left, or the host removed it in Plex).
-            Err(e) if e.ends_with("404 Not Found") => Ok(()),
-            Err(e) => Err(e),
+            Err((Some(reqwest::StatusCode::NOT_FOUND), _)) => Ok(()),
+            Err((_, e)) => Err(e),
         }
     }
 }
@@ -366,6 +374,14 @@ mod tests {
                 ("PUT", "/api/servers/m1/shared_servers/77") => (200, String::new()),
                 ("DELETE", "/api/v2/shared_servers/77") => (204, String::new()),
                 ("DELETE", "/api/v2/shared_servers/78") => (404, String::new()),
+                ("DELETE", "/api/v2/shared_servers/780") => (
+                    404,
+                    r#"{"errors":[{"code":1001,"message":"Not found"}]}"#.into(),
+                ),
+                ("GET", "/api/v2/shared_servers/780") => (
+                    404,
+                    r#"{"errors":[{"code":1001,"message":"Not found"}]}"#.into(),
+                ),
                 ("DELETE", "/api/v2/shared_servers/79") => {
                     (400, r#"{"errors":[{"code":1,"message":"Nope"}]}"#.into())
                 }
@@ -389,6 +405,8 @@ mod tests {
         tv.update_share("m1", "77", &[901]).await.unwrap();
         tv.unshare("77").await.unwrap();
         tv.unshare("78").await.unwrap();
+        tv.unshare("780").await.unwrap();
+        assert!(!tv.share_exists("780").await.unwrap());
         assert_eq!(tv.unshare("79").await.unwrap_err(), "Plex share: Nope");
 
         let seen = seen.lock().unwrap();

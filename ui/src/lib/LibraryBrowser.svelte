@@ -45,23 +45,31 @@
     dialogEl.querySelector<HTMLButtonElement>("[data-cancel]")?.focus();
   });
 
+  let loadSeq = 0;
+
   async function load(parentId: string, reset: boolean) {
+    const seq = ++loadSeq;
     const from = reset ? 0 : items.length;
     loading = true;
     if (reset) error = null;
     try {
       const page = await api.jellyfinBrowse(parentId, from, pageSize);
-      if (folder?.id !== parentId) return;
-      items = reset ? page.items : [...items, ...page.items];
+      if (seq !== loadSeq || folder?.id !== parentId) return;
+      if (reset) {
+        items = page.items;
+      } else {
+        const seen = new Set(items.map((item) => item.id));
+        items = [...items, ...page.items.filter((item) => !seen.has(item.id))];
+      }
       total = page.total;
       if (selected) selected = items.find((item) => item.id === selected!.id) ?? null;
     } catch (e) {
-      if (folder?.id === parentId) {
+      if (seq === loadSeq && folder?.id === parentId) {
         error = errorText(e);
         if (reset) items = [];
       }
     }
-    if (folder?.id === parentId) loading = false;
+    if (seq === loadSeq && folder?.id === parentId) loading = false;
   }
 
   function openLibrary(library: Library & { itemId: string }) {
@@ -106,8 +114,8 @@
   }
 
   function episodeCode(item: MediaCard): string {
-    if (item.parentIndexNumber != null && item.indexNumber != null) {
-      return `S${String(item.parentIndexNumber).padStart(2, "0")}E${String(item.indexNumber).padStart(2, "0")}`;
+    if (item.parentIndex != null && item.indexNumber != null) {
+      return `S${String(item.parentIndex).padStart(2, "0")}E${String(item.indexNumber).padStart(2, "0")}`;
     }
     if (item.indexNumber != null) return `Episode ${item.indexNumber}`;
     return item.name;

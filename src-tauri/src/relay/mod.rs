@@ -276,7 +276,7 @@ impl Relay {
         let mut st = self.inner.st.lock();
         st.limit = limit_bytes;
         st.budget = cache::budget(limit_bytes, st.cache_bytes, self.inner.store.free_space());
-        self.evict(&mut st, 0, Mode::Stream);
+        self.evict(&mut st, 0, Mode::Stream, None);
     }
 
     /// Drop every cached chunk nobody is reading right now.
@@ -477,7 +477,29 @@ impl Relay {
     /// finished chunks that nobody is reading and no reader is about to.
     /// Background [`Mode::Prefetch`] requests never evict chunks of files with
     /// active stream/download readers and stay within half the cache budget.
-    fn evict(&self, st: &mut State, need: u64, caller_mode: Mode) -> bool {
+    fn evict(
+        &self,
+        st: &mut State,
+        need: u64,
+        caller_mode: Mode,
+        target: Option<(&str, u64, u32)>,
+    ) -> bool {
+        let protected = |id: &str, f: &RelayFile, i: u64| -> bool {
+            if let Some((tid, tfirst, torder)) = target {
+                if id == tid && f.readers.values().any(|r| i >= r.chunk && i < tfirst) {
+                    return true;
+                }
+                if caller_mode == Mode::Prefetch
+                    && id != tid
+                    && f.readers
+                        .values()
+                        .any(|r| r.mode == Mode::Prefetch && r.order < torder && i >= r.chunk)
+                {
+                    return true;
+                }
+            }
+            false
+        };
         if caller_mode == Mode::Prefetch && need > 0 {
             let prefetch_cap = st.budget / 2;
             if need > prefetch_cap {
@@ -514,7 +536,11 @@ impl Relay {
                         f.chunks
                             .iter()
                             .enumerate()
-                            .filter(|(_, c)| c.state == ChunkState::Done && c.pins == 0)
+                            .filter(move |(i, c)| {
+                                c.state == ChunkState::Done
+                                    && c.pins == 0
+                                    && !protected(id, f, *i as u64)
+                            })
                             .map(move |(i, c)| (c.last_used, id.clone(), i))
                     })
                     .min();
@@ -559,7 +585,10 @@ impl Relay {
                                     && i >= r.chunk
                                     && i < r.chunk + scheduler::READAHEAD_CHUNKS
                             });
-                            c.state == ChunkState::Done && c.pins == 0 && !ahead
+                            c.state == ChunkState::Done
+                                && c.pins == 0
+                                && !ahead
+                                && !protected(id, f, i)
                         })
                         .map(move |(i, c)| (urgent_file, c.last_used, id.clone(), i))
                 })
@@ -648,7 +677,7 @@ impl Relay {
         // be handed background Prefetch work.
         let mut urgent_seeders: HashSet<ConnId> = HashSet::new();
 
-        for (file_mode, _, id) in prioritized {
+        for (file_mode, file_order, id) in prioritized {
             let (runs, size) = {
                 let f = &st.files[&id];
                 let readers: Vec<Reader> = f.readers.values().copied().collect();
@@ -731,7 +760,9 @@ impl Relay {
                 let Some(seeder) = seeder else { break };
                 // Shorten the run until it fits the cache.
                 let run_len = |n: u64| (first..first + n).map(|i| chunk_len(size, i)).sum::<u64>();
-                while count > 0 && !self.evict(st, run_len(count), file_mode) {
+                while count > 0
+                    && !self.evict(st, run_len(count), file_mode, Some((&id, first, file_order)))
+                {
                     count -= 1;
                 }
                 if count == 0 {
@@ -801,7 +832,7 @@ impl Relay {
             }
         }
         recount(st);
-        self.evict(st, 0, Mode::Stream);
+        self.evict(st, 0, Mode::Stream, None);
     }
 
     /// Deliver queued messages (outside the relay lock).
@@ -978,11 +1009,28 @@ impl Relay {
                 }
             };
             if let Some(n) = ready {
+                struct PinGuard<'a> {
+                    inner: &'a Inner,
+                    id: &'a str,
+                    index: usize,
+                }
+                impl Drop for PinGuard<'_> {
+                    fn drop(&mut self) {
+                        if let Some(f) = self.inner.st.lock().files.get_mut(self.id) {
+                            if let Some(c) = f.chunks.get_mut(self.index) {
+                                c.pins = c.pins.saturating_sub(1);
+                            }
+                        }
+                    }
+                }
+                let _pin = PinGuard {
+                    inner: &self.inner,
+                    id,
+                    index: index as usize,
+                };
                 let path = self.inner.store.chunk_path(id, index);
                 let data = read_part(path, within, n).await;
-                if let Some(f) = self.inner.st.lock().files.get_mut(id) {
-                    f.chunks[index as usize].pins -= 1;
-                }
+                drop(_pin);
                 match data {
                     Some(d) if !d.is_empty() => return Some(d),
                     _ => continue,

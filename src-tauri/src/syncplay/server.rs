@@ -24,7 +24,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf};
+use tokio::io::{
+    AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf,
+};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
@@ -48,6 +50,10 @@ const SYNCPLAY_SEND_BUFFER: usize = 8 * 1024;
 const SYNCPLAY_SEND_BUFFER: usize = 16 * 1024;
 /// A YarmiplayTV client must answer a device challenge within this.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(30);
+/// An unauthenticated connection must send its Hello within this.
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Max queued non-voice bytes for a slow reader before dropping it.
+const MAX_QUEUED_LINES_BYTES: usize = 2 << 20;
 /// How long a device may wait for the host to approve it.
 const PENDING_LIMIT: Duration = Duration::from_secs(10 * 60);
 const PENDING_KEEPALIVE: Duration = Duration::from_secs(60);
@@ -696,8 +702,8 @@ async fn serve_conn(stream: TcpStream, peer: SocketAddr, shared: Arc<Shared>) {
     debug!(%peer, id, "Syncplay connection");
     let mut reader = BufReader::new(stream);
     let mut buf = Vec::new();
-    let first = match read_line(&mut reader, &mut buf).await {
-        Ok(Some(v)) => v,
+    let first = match tokio::time::timeout(LOGIN_TIMEOUT, read_line(&mut reader, &mut buf)).await {
+        Ok(Ok(Some(v))) => v,
         _ => return,
     };
 
@@ -775,6 +781,8 @@ async fn run_session<S>(
 
     let mut buf = Vec::new();
     let mut logged = false;
+    let mut pre_login_tls: u8 = 0;
+    let login_deadline = tokio::time::Instant::now() + LOGIN_TIMEOUT;
     loop {
         let message = if let Some(m) = pending.take() {
             m
@@ -782,6 +790,10 @@ async fn run_session<S>(
             // The writer ends on Close (a timeout, a kick) or a dead socket: so does the session.
             let record = tokio::select! {
                 record = voice::read_record(&mut reader) => record,
+                _ = tokio::time::sleep_until(login_deadline), if !logged => {
+                    debug!(%peer, "Syncplay connection timed out before Hello");
+                    break;
+                }
                 _ = &mut writer, if !writer_done => {
                     writer_done = true;
                     break;
@@ -823,6 +835,10 @@ async fn run_session<S>(
 
         if !logged {
             if obj.contains_key("TLS") {
+                pre_login_tls = pre_login_tls.saturating_add(1);
+                if pre_login_tls > 2 {
+                    break;
+                }
                 let _ = tx.send(Out::Line(line(&json!({ "TLS": { "startTLS": "false" } }))));
                 continue;
             }
@@ -858,11 +874,16 @@ async fn run_session<S>(
                     break;
                 }
             };
-            let result =
-                shared
-                    .state
-                    .lock()
-                    .login(id, hello, tx.clone(), now_secs(), device.clone());
+            let result = {
+                let device_approved = device
+                    .as_deref()
+                    .is_some_and(|fp| devices.as_ref().is_some_and(|s| s.is_approved(fp)));
+                let mut state = shared.state.lock();
+                match state.verify_post_handshake(hello, device_approved) {
+                    Ok(()) => state.login(id, hello, tx.clone(), now_secs(), device.clone()),
+                    Err(msg) => Err(msg),
+                }
+            };
             match result {
                 Ok(()) => {
                     logged = true;
@@ -951,6 +972,12 @@ async fn write_loop<W: AsyncWrite + Unpin>(
         while !closing {
             let Ok(out) = rx.try_recv() else { break };
             queue(out, &mut lines, &mut voice, &mut closing);
+            if lines.len() > MAX_QUEUED_LINES_BYTES {
+                warn!(%peer, "Syncplay client outbound queue exceeded limit; closing the connection");
+                lines.clear();
+                closing = true;
+                break;
+            }
         }
         let bytes = if !lines.is_empty() {
             std::mem::take(&mut lines).into_bytes()
@@ -1081,12 +1108,24 @@ impl Handshake<'_> {
             .get("requestAccess")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        if self.mode == SyncplayAccess::Password {
-            let (password, auto_approve) = {
-                let state = self.shared.state.lock();
-                (state.password_ok(self.hello), state.auto_approve_password())
-            };
-            match password {
+        let (current_mode, password, auto_approve) = {
+            let state = self.shared.state.lock();
+            (
+                state.access_mode(),
+                state.password_ok(self.hello),
+                state.auto_approve_password(),
+            )
+        };
+        match current_mode {
+            SyncplayAccess::Open => return Some(None),
+            SyncplayAccess::PasswordOnly => match password {
+                Ok(()) => return Some(None),
+                Err(e) => {
+                    self.fail(&e);
+                    return None;
+                }
+            },
+            SyncplayAccess::Password => match password {
                 Ok(()) if auto_approve => {
                     let username = self
                         .hello
@@ -1124,11 +1163,14 @@ impl Handshake<'_> {
                     return None;
                 }
                 Err(_) => {}
+            },
+            SyncplayAccess::Approved => {
+                if !request {
+                    self.status("required", &fp);
+                    self.fail("This device isn't approved on this server");
+                    return None;
+                }
             }
-        } else if !request {
-            self.status("required", &fp);
-            self.fail("This device isn't approved on this server");
-            return None;
         }
 
         let username = self
@@ -1149,6 +1191,22 @@ impl Handshake<'_> {
                     return None;
                 }
             };
+        struct PendingGuard<'a> {
+            store: &'a DeviceStore,
+            fp: String,
+            notify: &'a ChangeNotify,
+        }
+        impl Drop for PendingGuard<'_> {
+            fn drop(&mut self) {
+                self.store.disconnected(&self.fp);
+                (self.notify)();
+            }
+        }
+        let _pending_guard = PendingGuard {
+            store: self.store,
+            fp: fp.clone(),
+            notify: &self.shared.notify,
+        };
         info!(fingerprint = %fp, "Syncplay device is waiting for approval");
         self.status("pending", &fp);
         (self.shared.notify)();
@@ -1157,6 +1215,7 @@ impl Handshake<'_> {
         tokio::pin!(deadline);
         let start = tokio::time::Instant::now() + PENDING_KEEPALIVE;
         let mut keepalive = tokio::time::interval_at(start, PENDING_KEEPALIVE);
+        buf.clear();
         let outcome = loop {
             tokio::select! {
                 changed = decision.changed() => match changed.map(|_| *decision.borrow_and_update()) {
@@ -1177,8 +1236,8 @@ impl Handshake<'_> {
                     }
                 },
                 _ = keepalive.tick() => self.status("pending", &fp),
-                line = read_line(reader, buf) => match line {
-                    Ok(Some(_)) => {}
+                line = drain_pending_line(reader, buf) => match line {
+                    Ok(true) => {}
                     _ => break None,
                 },
                 _ = &mut deadline => {
@@ -1188,9 +1247,44 @@ impl Handshake<'_> {
                 }
             }
         };
-        self.store.disconnected(&fp);
-        (self.shared.notify)();
+        drop(_pending_guard);
         outcome
+    }
+}
+
+/// Cancel-safe reader used while a client is waiting for device approval:
+/// accumulates partial bytes in `acc` outside `tokio::select!` so keepalive
+/// ticks or approval notifications never lose already-read bytes.
+async fn drain_pending_line<R: AsyncRead + Unpin>(
+    reader: &mut BufReader<R>,
+    acc: &mut Vec<u8>,
+) -> std::io::Result<bool> {
+    loop {
+        let chunk = reader.fill_buf().await?;
+        if chunk.is_empty() {
+            return Ok(false);
+        }
+        if let Some(nl) = chunk.iter().position(|&b| b == b'\n') {
+            let take = nl + 1;
+            if acc.len().saturating_add(take) > super::protocol::MAX_LINE_LENGTH {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "line too long",
+                ));
+            }
+            reader.consume(take);
+            acc.clear();
+            return Ok(true);
+        }
+        let take = chunk.len();
+        if acc.len().saturating_add(take) > super::protocol::MAX_LINE_LENGTH {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "line too long",
+            ));
+        }
+        acc.extend_from_slice(chunk);
+        reader.consume(take);
     }
 }
 

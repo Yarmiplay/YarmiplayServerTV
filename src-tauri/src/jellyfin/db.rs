@@ -31,6 +31,24 @@ pub fn reprovision_admin_session(jellyfin_root: &Path) -> Result<Option<AdminSes
     get_or_create_admin_session(jellyfin_root, true)
 }
 
+/// Remove any YarmiplayServerTV administrator API key from the Jellyfin database
+/// (called on explicit sign-out).
+pub fn revoke_admin_session(jellyfin_root: &Path) {
+    let path = db_path(jellyfin_root);
+    if !path.exists() {
+        return;
+    }
+    if let Ok(conn) =
+        rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+    {
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+        let _ = conn.execute(
+            "DELETE FROM ApiKeys WHERE Name = 'YarmiplayServerTV' OR Name = 'NoireServerTV'",
+            [],
+        );
+    }
+}
+
 fn get_or_create_admin_session(
     jellyfin_root: &Path,
     force_reprovision: bool,

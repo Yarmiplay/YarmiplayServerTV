@@ -9,6 +9,7 @@ class AppStore {
   /** Set while a browser tab can't get live updates from the app. */
   connection = $state<string | null>(null);
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  #saveChain: Promise<void> = Promise.resolve();
 
   async init() {
     await subscribe({
@@ -36,19 +37,26 @@ class AppStore {
     this.#toastTimer = setTimeout(() => (this.toast = null), kind === "err" ? 7000 : 3000);
   }
 
-  /** Apply a change to a copy of the saved settings. Returns false on error. */
-  async save(change: (s: Settings) => void, okText?: string): Promise<boolean> {
-    if (!this.snap) return false;
-    const next = clone(this.snap.settings);
-    change(next);
-    try {
-      this.snap = await api.updateSettings(next);
-      if (okText) this.notify(okText);
-      return true;
-    } catch (e) {
-      this.notify(errorText(e), "err");
-      return false;
-    }
+  /** Apply a change to a copy of the saved settings. Serialized so rapid toggles don't clobber each other. */
+  save(change: (s: Settings) => void, okText?: string): Promise<boolean> {
+    const run = this.#saveChain.then(async () => {
+      if (!this.snap) return false;
+      const next = clone(this.snap.settings);
+      change(next);
+      try {
+        this.snap = await api.updateSettings(next);
+        if (okText) this.notify(okText);
+        return true;
+      } catch (e) {
+        this.notify(errorText(e), "err");
+        return false;
+      }
+    });
+    this.#saveChain = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
   }
 
   /** Run an action and toast its error. */

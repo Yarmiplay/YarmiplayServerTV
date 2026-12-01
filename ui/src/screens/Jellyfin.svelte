@@ -85,7 +85,12 @@
   }
 
   $effect(() => {
-    if (signedIn && libraries === null) loadLibraries();
+    if (!signedIn) {
+      libraries = null;
+      libError = null;
+    } else if (libraries === null) {
+      loadLibraries();
+    }
   });
 
   async function addLibrary(name: string, type: string, path: string): Promise<boolean> {
@@ -224,10 +229,12 @@
         {j.phase === "installing" ? "Unpacking…" : `${formatBytes(j.progress.downloaded)} of ${formatBytes(j.progress.total)}`}
       </p>
     {/if}
-    {#if j.phase === "error" && j.error}
+    {#if j.error}
       <div class="notice err row spread">
         <span>{j.error}</span>
-        <button class="small" onclick={() => api.jellyfinRetry()}>Retry now</button>
+        {#if j.phase === "error"}
+          <button class="small" onclick={() => api.jellyfinRetry()}>Retry now</button>
+        {/if}
       </div>
     {/if}
     {#if snap.settings.jellyfin.enabled}
@@ -302,7 +309,7 @@
           <button class="small" disabled={refreshing} onclick={refreshLibraries}>
             {refreshing ? "Refreshing…" : "Refresh libraries"}
           </button>
-          <button class="small" onclick={async () => (store.snap = await api.jellyfinLogout())}>Sign out</button>
+          <button class="small" onclick={() => store.run(async () => (store.snap = await api.jellyfinLogout()))}>Sign out</button>
         </div>
       </div>
       {#if libError}<div class="notice err">{libError}</div>{/if}

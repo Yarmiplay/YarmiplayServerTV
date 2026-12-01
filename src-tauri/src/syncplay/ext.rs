@@ -162,6 +162,10 @@ pub struct OfferedFile {
     pub quick_hash: String,
 }
 
+/// Upper bound on an offered file's size (128 GiB) so a peer cannot trigger an
+/// unbounded chunk-table allocation in the file relay.
+pub const MAX_OFFERED_FILE_SIZE: u64 = 128 << 30;
+
 pub fn parse_offer(value: &Value) -> Vec<OfferedFile> {
     value
         .get("files")
@@ -171,7 +175,10 @@ pub fn parse_offer(value: &Value) -> Vec<OfferedFile> {
                 .iter()
                 .filter_map(|f| {
                     let name = f.get("name")?.as_str()?.trim();
-                    let size = f.get("size")?.as_u64().filter(|s| *s > 0)?;
+                    let size = f
+                        .get("size")?
+                        .as_u64()
+                        .filter(|s| *s > 0 && *s <= MAX_OFFERED_FILE_SIZE)?;
                     let hash = f.get("quickHash")?.as_str()?.to_ascii_lowercase();
                     let valid_hash =
                         hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
@@ -265,6 +272,7 @@ mod tests {
             { "name": "a.mkv", "size": 10, "duration": 5.0, "quickHash": h },
             { "name": "", "size": 10, "quickHash": h },
             { "name": "b.mkv", "size": 0, "quickHash": h },
+            { "name": "huge.mkv", "size": u64::MAX, "quickHash": h },
             { "name": "c.mkv", "size": 10, "quickHash": "zz" },
         ] }));
         assert_eq!(files.len(), 1);

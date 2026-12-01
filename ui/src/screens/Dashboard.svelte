@@ -117,7 +117,7 @@
         checked={snap.settings.jellyfin.enabled}
         onchange={(v) => store.save((s) => (s.jellyfin.enabled = v))}
       />
-      {#if snap.jellyfin.phase === "error" && snap.jellyfin.error}<div class="notice err">{snap.jellyfin.error}</div>{/if}
+      {#if snap.jellyfin.error}<div class="notice err">{snap.jellyfin.error}</div>{/if}
       {#if needsJellyfinSetup}
         <div class="notice warn">Jellyfin is running but not set up yet.</div>
       {/if}

@@ -195,13 +195,25 @@ impl TlsManager {
         };
         // Publish a still-valid cached certificate right away so services
         // started in the same reconcile already use it.
+        let opts = self.options(&request);
         if self.store.read().is_none() {
-            if let Some(cached) = acme::load_cached(&self.options(&request)) {
+            if let Some(cached) = acme::load_cached(&opts) {
                 if acme::unix_now() < cached.not_after
                     && self.install(&cached, request.staging).is_ok()
                 {
                     self.set_status(|s| s.phase = "ready");
                 }
+            }
+        } else {
+            let wanted = opts.names();
+            let ready = self.store.read().as_ref().is_some_and(|b| {
+                let now = acme::unix_now();
+                now < b.not_after
+                    && !acme::needs_renewal(b.not_before, b.not_after, now)
+                    && acme::names_covered(&b.names, &wanted)
+            });
+            if ready {
+                self.set_status(|s| s.phase = "ready");
             }
         }
         let (tx, rx) = mpsc::unbounded_channel();
@@ -280,6 +292,7 @@ impl TlsManager {
         let mut lan_ip = self.refresh_lan_ip(&opts, None).await;
         notify();
 
+        let wanted_names = opts.names();
         let mut failed = false;
         let mut force = false;
         let mut retry_at: i64 = 0;
@@ -289,26 +302,35 @@ impl TlsManager {
             let now = acme::unix_now();
             let due = force
                 || (now >= retry_at
-                    && self
-                        .current()
-                        .is_none_or(|b| acme::needs_renewal(b.not_before, b.not_after, now)));
+                    && self.current().is_none_or(|b| {
+                        acme::needs_renewal(b.not_before, b.not_after, now)
+                            || !acme::names_covered(&b.names, &wanted_names)
+                    }));
             if due {
                 self.set_status(|s| {
                     s.phase = "issuing";
                     s.error = None;
                 });
                 notify();
-                match acme::load_or_issue(&opts, force).await {
-                    Ok(cert) => match self.install(&cert, req.staging) {
+                match acme::load_or_issue_with_error(&opts, force).await {
+                    Ok((cert, renewal_err)) => match self.install(&cert, req.staging) {
                         Ok(changed) => {
                             if changed {
                                 info!(%host, not_after = cert.not_after, "certificate active");
                             }
-                            failed = false;
-                            self.set_status(|s| {
-                                s.phase = "ready";
-                                s.error = None;
-                            });
+                            if let Some(e) = renewal_err {
+                                failed = true;
+                                self.set_status(|s| {
+                                    s.phase = "ready";
+                                    s.error = Some(e);
+                                });
+                            } else {
+                                failed = false;
+                                self.set_status(|s| {
+                                    s.phase = "ready";
+                                    s.error = None;
+                                });
+                            }
                         }
                         Err(e) => {
                             warn!(error = %e, "certificate could not be loaded");

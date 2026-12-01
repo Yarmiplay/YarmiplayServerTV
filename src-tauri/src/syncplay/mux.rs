@@ -195,10 +195,13 @@ impl Default for SubsUpstream {
 const SUBS_PER_MINUTE: usize = 40;
 /// Upper bound on a subtitles passthrough request or answer.
 const SUBS_BODY_LIMIT: usize = 4 << 20;
+/// Max queued non-voice messages on a stalled WebSocket before closing.
+const MAX_WS_QUEUED_MESSAGES: usize = 256;
 
 struct SubsPass {
     upstream: SubsUpstream,
     http: reqwest::Client,
+    dl_http: reqwest::Client,
     hits: Mutex<HashMap<IpAddr, VecDeque<Instant>>>,
 }
 
@@ -291,6 +294,27 @@ pub fn start_http(
     let (tx, rx) = mpsc::channel(64);
     let http = crate::net::client_builder()
         .user_agent(concat!("YarmiplayServerTV/", env!("CARGO_PKG_VERSION")))
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap_or_default();
+    let subs_upstream = ext.subs_upstream.clone().unwrap_or_default();
+    let dl_prefix = subs_upstream.opensubtitles_dl_prefix.clone();
+    let subdl_dl_prefix = subs_upstream.subdl_dl_base.clone();
+    let dl_http = crate::net::client_builder()
+        .user_agent(concat!("YarmiplayServerTV/", env!("CARGO_PKG_VERSION")))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 3 {
+                return attempt.error("too many redirects");
+            }
+            let target = attempt.url().as_str();
+            if allowed_sub_download_url(target, dl_prefix.as_deref(), &subdl_dl_prefix) {
+                attempt.follow()
+            } else {
+                attempt.error("redirect to disallowed host")
+            }
+        }))
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(30))
         .build()
@@ -301,8 +325,9 @@ pub fn start_http(
         hits: Mutex::new(HashMap::new()),
     });
     let subs = Arc::new(SubsPass {
-        upstream: ext.subs_upstream.clone().unwrap_or_default(),
+        upstream: subs_upstream,
         http,
+        dl_http,
         hits: Mutex::new(HashMap::new()),
     });
     let ctx = Ctx {
@@ -546,6 +571,11 @@ async fn bridge(socket: WebSocket, start: SessionFn, meta: ConnMeta) {
                     Err(mpsc::error::TryRecvError::Empty) => break,
                     Err(mpsc::error::TryRecvError::Disconnected) => open = false,
                 }
+                if messages.len() > MAX_WS_QUEUED_MESSAGES {
+                    open = false;
+                    messages.clear();
+                    break;
+                }
             }
             let m = if let Some(m) = messages.pop_front() {
                 m
@@ -569,7 +599,7 @@ async fn bridge(socket: WebSocket, start: SessionFn, meta: ConnMeta) {
                 "voice frames dropped for a WebSocket client that couldn't keep up"
             );
         }
-        let _ = sink.close().await;
+        let _ = tokio::time::timeout(Duration::from_secs(2), sink.close()).await;
     });
 
     let pongs = out_tx.clone();
@@ -632,6 +662,7 @@ async fn bridge(socket: WebSocket, start: SessionFn, meta: ConnMeta) {
             }
         }
     }
+    drop(records);
     let _ = out_tx.send(WsOut::Message(Message::Close(None)));
     drop(out_tx);
     inbound.abort();
@@ -666,6 +697,55 @@ fn mal_check(
     None
 }
 
+async fn read_bounded_body(
+    mut res: reqwest::Response,
+    limit: usize,
+) -> Result<Result<Vec<u8>, ()>, reqwest::Error> {
+    if res.content_length().is_some_and(|n| n > limit as u64) {
+        return Ok(Err(()));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = res.chunk().await? {
+        if buf.len().saturating_add(chunk.len()) > limit {
+            return Ok(Err(()));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(Ok(buf))
+}
+
+fn build_upstream_url(base: &str, path: &str, query: Option<&str>) -> Option<reqwest::Url> {
+    if path.is_empty()
+        || path.bytes().any(|b| b < 0x20 || b == 0x7f)
+        || path.contains('\\')
+        || path.contains('@')
+        || path.contains('?')
+        || path.contains('#')
+    {
+        return None;
+    }
+    let segments: Vec<&str> = path
+        .trim_start_matches('/')
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
+    if segments.is_empty() || segments.iter().any(|&p| p == "." || p == "..") {
+        return None;
+    }
+    let mut url = reqwest::Url::parse(base).ok()?;
+    {
+        let mut segs = url.path_segments_mut().ok()?;
+        segs.pop_if_empty();
+        for seg in segments {
+            segs.push(seg);
+        }
+    }
+    if let Some(q) = query {
+        url.set_query(Some(q));
+    }
+    Some(url)
+}
+
 /// MyAnimeList's answer, as is (bodies and tokens are never logged).
 async fn mal_reply(res: Result<reqwest::Response, reqwest::Error>) -> Response<Body> {
     let res = match res {
@@ -679,9 +759,9 @@ async fn mal_reply(res: Result<reqwest::Response, reqwest::Error>) -> Response<B
     };
     let status = StatusCode::from_u16(res.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let content_type = res.headers().get(reqwest::header::CONTENT_TYPE).cloned();
-    let body = match res.bytes().await {
-        Ok(b) if b.len() <= MAL_BODY_LIMIT => b,
-        Ok(_) => return reply(StatusCode::BAD_GATEWAY, "MyAnimeList's answer is too large"),
+    let body = match read_bounded_body(res, MAL_BODY_LIMIT).await {
+        Ok(Ok(b)) => b,
+        Ok(Err(())) => return reply(StatusCode::BAD_GATEWAY, "MyAnimeList's answer is too large"),
         Err(e) => {
             return reply(
                 StatusCode::BAD_GATEWAY,
@@ -702,11 +782,15 @@ async fn mal_token(
     State(ctx): State<Ctx>,
     ConnectInfo(meta): ConnectInfo<ConnMeta>,
     headers: HeaderMap,
-    body: axum::body::Bytes,
+    req: Request,
 ) -> Response<Body> {
     if let Some(r) = mal_check(&ctx, &headers, &meta, true) {
         return r;
     }
+    let body = match axum::body::to_bytes(req.into_body(), MAL_BODY_LIMIT).await {
+        Ok(b) => b,
+        Err(_) => return reply(StatusCode::PAYLOAD_TOO_LARGE, "Request too large"),
+    };
     let res = ctx
         .mal
         .http
@@ -734,19 +818,9 @@ async fn mal_api(
     if let Some(r) = mal_check(&ctx, &headers, &meta, false) {
         return r;
     }
-    if path.split('/').any(|p| p == ".." || p.contains('\\')) {
+    let Some(url) = build_upstream_url(&ctx.mal.upstream.api_base, &path, req.uri().query()) else {
         return reply(StatusCode::BAD_REQUEST, "Bad path");
-    }
-    let query = req
-        .uri()
-        .query()
-        .map(|q| format!("?{q}"))
-        .unwrap_or_default();
-    let url = format!(
-        "{}/{}{query}",
-        ctx.mal.upstream.api_base.trim_end_matches('/'),
-        path.trim_start_matches('/')
-    );
+    };
     let Ok(method) = reqwest::Method::from_bytes(method.as_str().as_bytes()) else {
         return reply(StatusCode::METHOD_NOT_ALLOWED, "Bad method");
     };
@@ -806,9 +880,9 @@ async fn subs_reply(
     };
     let status = StatusCode::from_u16(res.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let content_type = res.headers().get(reqwest::header::CONTENT_TYPE).cloned();
-    let body = match res.bytes().await {
-        Ok(b) if b.len() <= SUBS_BODY_LIMIT => b,
-        Ok(_) => return reply(StatusCode::BAD_GATEWAY, "Subtitle answer is too large"),
+    let body = match read_bounded_body(res, SUBS_BODY_LIMIT).await {
+        Ok(Ok(b)) => b,
+        Ok(Err(())) => return reply(StatusCode::BAD_GATEWAY, "Subtitle answer is too large"),
         Err(e) => {
             return reply(
                 StatusCode::BAD_GATEWAY,
@@ -824,13 +898,6 @@ async fn subs_reply(
     r
 }
 
-fn bad_sub_path(path: &str) -> bool {
-    path.is_empty()
-        || path
-            .split('/')
-            .any(|p| p == ".." || p.contains('\\') || p.contains('@'))
-}
-
 /// `ANY /yarmiplay/subs/opensubtitles/{*path}` -> OpenSubtitles REST API v1.
 async fn subs_opensubtitles(
     State(ctx): State<Ctx>,
@@ -843,19 +910,13 @@ async fn subs_opensubtitles(
     if let Some(r) = subs_check(&ctx, &headers, &meta) {
         return r;
     }
-    if bad_sub_path(&path) {
+    let Some(url) = build_upstream_url(
+        &ctx.subs.upstream.opensubtitles_base,
+        &path,
+        req.uri().query(),
+    ) else {
         return reply(StatusCode::BAD_REQUEST, "Bad path");
-    }
-    let query = req
-        .uri()
-        .query()
-        .map(|q| format!("?{q}"))
-        .unwrap_or_default();
-    let url = format!(
-        "{}/{}{query}",
-        ctx.subs.upstream.opensubtitles_base.trim_end_matches('/'),
-        path.trim_start_matches('/')
-    );
+    };
     let Ok(method) = reqwest::Method::from_bytes(method.as_str().as_bytes()) else {
         return reply(StatusCode::METHOD_NOT_ALLOWED, "Bad method");
     };
@@ -894,7 +955,7 @@ fn allowed_opensubtitles_file_url(url: &str, test_prefix: Option<&str>) -> bool 
     let Ok(parsed) = reqwest::Url::parse(url) else {
         return false;
     };
-    if parsed.scheme() != "https" {
+    if parsed.scheme() != "https" || parsed.port().is_some() {
         return false;
     }
     let Some(host) = parsed.host_str() else {
@@ -905,6 +966,27 @@ fn allowed_opensubtitles_file_url(url: &str, test_prefix: Option<&str>) -> bool 
         || host.ends_with(".opensubtitles.com")
         || host == "opensubtitles.org"
         || host.ends_with(".opensubtitles.org")
+}
+
+/// Redirect policy target validator for unauthenticated subtitle file downloads.
+fn allowed_sub_download_url(url: &str, os_test_prefix: Option<&str>, subdl_dl_base: &str) -> bool {
+    if allowed_opensubtitles_file_url(url, os_test_prefix) {
+        return true;
+    }
+    if !subdl_dl_base.starts_with("https://dl.subdl.com") && url.starts_with(subdl_dl_base) {
+        return true;
+    }
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || parsed.port().is_some() {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    host == "subdl.com" || host.ends_with(".subdl.com")
 }
 
 /// `GET /yarmiplay/subs/opensubtitles-file?url=...`: fetches a temporary subtitle
@@ -926,7 +1008,7 @@ async fn subs_opensubtitles_file(
     }
     let out = ctx
         .subs
-        .http
+        .dl_http
         .get(url)
         .header(reqwest::header::USER_AGENT, "YarmiplayTV v3.3.0");
     subs_reply("OpenSubtitles", out.send().await).await
@@ -943,19 +1025,13 @@ async fn subs_subdl_api(
     if let Some(r) = subs_check(&ctx, &headers, &meta) {
         return r;
     }
-    if bad_sub_path(&path) {
+    let Some(url) = build_upstream_url(
+        &ctx.subs.upstream.subdl_api_base,
+        &path,
+        req.uri().query(),
+    ) else {
         return reply(StatusCode::BAD_REQUEST, "Bad path");
-    }
-    let query = req
-        .uri()
-        .query()
-        .map(|q| format!("?{q}"))
-        .unwrap_or_default();
-    let url = format!(
-        "{}/{}{query}",
-        ctx.subs.upstream.subdl_api_base.trim_end_matches('/'),
-        path.trim_start_matches('/')
-    );
+    };
     subs_reply("Subdl", ctx.subs.http.get(url).send().await).await
 }
 
@@ -969,15 +1045,10 @@ async fn subs_subdl_dl(
     if let Some(r) = subs_check(&ctx, &headers, &meta) {
         return r;
     }
-    if bad_sub_path(&path) {
+    let Some(url) = build_upstream_url(&ctx.subs.upstream.subdl_dl_base, &path, None) else {
         return reply(StatusCode::BAD_REQUEST, "Bad path");
-    }
-    let url = format!(
-        "{}/{}",
-        ctx.subs.upstream.subdl_dl_base.trim_end_matches('/'),
-        path.trim_start_matches('/')
-    );
-    subs_reply("Subdl", ctx.subs.http.get(url).send().await).await
+    };
+    subs_reply("Subdl", ctx.subs.dl_http.get(url).send().await).await
 }
 
 async fn info(State(ctx): State<Ctx>) -> Response<Body> {
@@ -1609,5 +1680,43 @@ mod tests {
             both(&none, "/Items", "api_key=X-Plex"),
             Some(Target::Jellyfin)
         );
+    }
+
+    #[test]
+    fn upstream_urls_block_traversal_and_injection() {
+        let base = "https://api.opensubtitles.com/api/v1";
+        assert_eq!(
+            build_upstream_url(base, "subtitles", Some("query=test"))
+                .unwrap()
+                .as_str(),
+            "https://api.opensubtitles.com/api/v1/subtitles?query=test"
+        );
+        for bad in [
+            "",
+            "../secret",
+            ".\t./secret",
+            ".\n./secret",
+            "foo?bar=1",
+            "foo#frag",
+            "a@evil.com",
+            "a\\b",
+        ] {
+            assert!(build_upstream_url(base, bad, None).is_none(), "{bad:?}");
+        }
+        assert!(allowed_sub_download_url(
+            "https://www.opensubtitles.com/download/abc",
+            None,
+            "https://dl.subdl.com"
+        ));
+        assert!(!allowed_sub_download_url(
+            "http://127.0.0.1:19099/System/Info",
+            None,
+            "https://dl.subdl.com"
+        ));
+        assert!(!allowed_sub_download_url(
+            "https://www.opensubtitles.com:8443/download/abc",
+            None,
+            "https://dl.subdl.com"
+        ));
     }
 }

@@ -26,6 +26,7 @@ use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::{error, info, warn};
@@ -183,8 +184,10 @@ pub struct App {
     pub paths: AppPaths,
     secrets: Secrets,
     settings: RwLock<Settings>,
+    settings_lock: Mutex<()>,
     duckdns_token: RwLock<Option<String>>,
     jellyfin_token: RwLock<Option<String>>,
+    jellyfin_signed_out: AtomicBool,
     reconcile_lock: tokio::sync::Mutex<()>,
     syncplay: Mutex<Option<SyncplayServer>>,
     syncplay_error: RwLock<Option<String>>,
@@ -278,8 +281,10 @@ impl App {
             paths,
             secrets,
             settings: RwLock::new(settings),
+            settings_lock: Mutex::new(()),
             duckdns_token: RwLock::new(duckdns_token),
             jellyfin_token: RwLock::new(jellyfin_token),
+            jellyfin_signed_out: AtomicBool::new(false),
             reconcile_lock: tokio::sync::Mutex::new(()),
             syncplay: Mutex::new(None),
             syncplay_error: RwLock::new(None),
@@ -386,15 +391,19 @@ impl App {
     }
 
     fn save_settings(&self, next: Settings) -> Result<(), String> {
+        let _guard = self.settings_lock.lock();
         next.save(&self.paths.settings_file())?;
         *self.settings.write() = next;
         Ok(())
     }
 
     fn modify_settings(&self, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        let _guard = self.settings_lock.lock();
         let mut next = self.settings();
         f(&mut next);
-        self.save_settings(next)
+        next.save(&self.paths.settings_file())?;
+        *self.settings.write() = next;
+        Ok(())
     }
 
     pub async fn set_duckdns_token(
@@ -667,7 +676,10 @@ impl App {
     async fn sync_share(self: &Arc<Self>) {
         let _guard = self.share_lock.lock().await;
         let s = self.settings();
-        if s.jellyfin.enabled && self.jellyfin.is_running() && self.jellyfin_token.read().is_none()
+        if s.jellyfin.enabled
+            && self.jellyfin.is_running()
+            && self.jellyfin_token.read().is_none()
+            && !self.jellyfin_signed_out.load(Ordering::Relaxed)
         {
             self.ensure_jellyfin_auth();
         }
@@ -728,7 +740,8 @@ impl App {
             }
         }
 
-        let proxy_active = want && s.jellyfin.enabled && self.jellyfin.is_running();
+        let share_applied = self.share.lock().applied == Some(true);
+        let proxy_active = want && ready && share_applied;
         self.proxy
             .set_target(proxy_active.then_some(s.jellyfin.http_port));
         let info = proxy_active.then(|| {
@@ -1109,7 +1122,8 @@ impl App {
 
     fn jellyfin_api(&self) -> Result<JellyfinApi, String> {
         let port = self.jellyfin_port()?;
-        if self.jellyfin_token.read().is_none() {
+        if self.jellyfin_token.read().is_none() && !self.jellyfin_signed_out.load(Ordering::Relaxed)
+        {
             self.ensure_jellyfin_auth();
         }
         let token = self
@@ -1129,6 +1143,7 @@ impl App {
         port: u16,
         session: crate::jellyfin::api::Session,
     ) -> Result<(), String> {
+        self.jellyfin_signed_out.store(false, Ordering::Relaxed);
         self.secrets.set(secrets::JELLYFIN_TOKEN, &session.token)?;
         *self.jellyfin_token.write() = Some(session.token.clone());
         let device_id = self.settings.read().jellyfin.device_id.clone();
@@ -1194,6 +1209,8 @@ impl App {
     }
 
     pub fn jellyfin_logout(&self) -> Result<Snapshot, String> {
+        self.jellyfin_signed_out.store(true, Ordering::Relaxed);
+        crate::jellyfin::db::revoke_admin_session(&self.paths.jellyfin_root());
         self.secrets.delete(secrets::JELLYFIN_TOKEN)?;
         *self.jellyfin_token.write() = None;
         self.jellyfin.set_api(None);

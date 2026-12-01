@@ -42,23 +42,28 @@ pub struct PingService {
 impl PingService {
     /// `timestamp` is our own earlier `latencyCalculation`, echoed back by the client.
     pub fn receive(&mut self, timestamp: f64, sender_rtt: f64, now: f64) {
-        if timestamp == 0.0 {
+        if !timestamp.is_finite() || !sender_rtt.is_finite() || !now.is_finite() || timestamp == 0.0
+        {
             return;
         }
-        self.rtt = now - timestamp;
-        if self.rtt < 0.0 || sender_rtt < 0.0 {
+        let rtt = now - timestamp;
+        if !rtt.is_finite() || rtt < 0.0 || sender_rtt < 0.0 || rtt > 3600.0 || sender_rtt > 3600.0 {
             return;
         }
+        self.rtt = rtt;
         if self.avr_rtt == 0.0 {
             self.avr_rtt = self.rtt;
         }
         self.avr_rtt = self.avr_rtt * PING_MOVING_AVERAGE_WEIGHT
             + self.rtt * (1.0 - PING_MOVING_AVERAGE_WEIGHT);
-        self.fd = if sender_rtt < self.rtt {
+        let fd = if sender_rtt < self.rtt {
             self.avr_rtt / 2.0 + (self.rtt - sender_rtt)
         } else {
             self.avr_rtt / 2.0
         };
+        if fd.is_finite() {
+            self.fd = fd;
+        }
     }
 
     pub fn forward_delay(&self) -> f64 {
@@ -99,5 +104,13 @@ mod tests {
         assert!(p.forward_delay() > 0.05);
         p.receive(0.0, 0.0, 99.0);
         assert!((p.rtt() - 0.1).abs() < 1e-9, "zero timestamp is ignored");
+        p.receive(200.0, 0.05, 100.0);
+        assert!(
+            (p.rtt() - 0.1).abs() < 1e-9,
+            "future timestamp must not corrupt rtt"
+        );
+        p.receive(-1.7e308, 0.0, 100.0);
+        assert!(p.forward_delay().is_finite());
+        assert!((p.rtt() - 0.1).abs() < 1e-9);
     }
 }

@@ -442,7 +442,7 @@ export interface MediaCard {
   kind: string;
   year: number | null;
   indexNumber: number | null;
-  parentIndexNumber: number | null;
+  parentIndex: number | null;
   seriesName: string | null;
   childCount: number | null;
   poster: ImageRef | null;
