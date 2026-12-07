@@ -327,6 +327,11 @@ jobs:
           path: src-tauri/target/x86_64-apple-darwin/release
       - name: Bundle the universal app
         if: steps.linked.outputs.cache-hit != 'true'
+        env:
+          # createUpdaterArtifacts signs the .app.tar.gz and exits non-zero without this key.
+          # The release job signs again and is what latest.json publishes.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           npm ci
