@@ -77,6 +77,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.1.7" date="2026-12-07">
+      <description>
+        <p>Faster CI and release builds.</p>
+      </description>
+    </release>
     <release version="2.1.6" date="2026-12-01">
       <description>
         <p>Security, relay, Syncplay, TLS, Jellyfin, Plex, and UI bug fixes: harden subtitle/MAL passthrough against SSRF, redirects, path traversal, and unbounded payloads; fix relay chunk pin leaks and prefetch cache thrashing; enforce Syncplay login timeouts, bounded reads/offers, and live access-mode checks; fix TLS LAN domain issuance and renewal backoff; fix Jellyfin sign-out, episode codes, Plex 404 handling, and settings save races.</p>

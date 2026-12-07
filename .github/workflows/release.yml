@@ -19,6 +19,12 @@ name: Release
 # The tag's version must also have a <release> in packaging/linux/com.yarmiplay.servertv.metainfo.xml;
 # python scripts/bump-version.py <version> writes all of them. Running the workflow by hand with one of the
 # store boxes ticked redoes only those stores for the latest release.
+#
+# The installers themselves come from the successful Build workflow on this commit (build.yml compiles once,
+# per OS, with the macOS architectures in parallel). This workflow signs them, writes latest.json and publishes.
+# If that Build run is gone, windows-installers and other-installers compile here instead, restoring the same
+# rust-cache keys (shared-key windows-package, linux-package, macos-package). Store uploads still wait until
+# publish has succeeded. The snap is packed from the .deb artifact while publish runs, and uploaded after.
 on:
   push:
     tags: ["v*"]
@@ -37,8 +43,111 @@ permissions:
   contents: read
 
 jobs:
-  windows-installers:
+  # Finds the Build run that already produced this commit's installers.
+  prepare:
     if: ${{ !(inputs.msstore || inputs.snap) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build-run-id: ${{ steps.find.outputs.build-run-id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: version
+        name: Check the tag against the app version
+        run: |
+          version=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          echo "app version $version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the version $version in tauri.conf.json"; exit 1
+          fi
+          python3 scripts/linux_packaging.py check-metainfo "$version" || {
+            echo "::error::The AppStream metainfo has no release $version (python scripts/bump-version.py $version)"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - id: find
+        name: Find the Build run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=5" \
+            --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run_id" ]; then
+            echo "No successful Build for $GITHUB_SHA; this release will compile."
+            exit 0
+          fi
+          names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" --jq '[.artifacts[].name] | join(" ")')
+          echo "Build run $run_id artifacts: $names"
+          need="yarmiplayservertv-windows yarmiplayservertv-macos yarmiplayservertv-linux updater-macos windows-store-msix"
+          for n in $need; do
+            if ! echo " $names " | grep -q " $n "; then
+              echo "Build run $run_id has no $n; this release will compile."
+              exit 0
+            fi
+          done
+          echo "build-run-id=$run_id" >> "$GITHUB_OUTPUT"
+
+  # Re-uploads Build's artifacts under the names publish, SignPath and the stores already use.
+  reuse:
+    needs: prepare
+    if: needs.prepare.outputs.build-run-id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ needs.prepare.outputs.version }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Download the Build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id="${{ needs.prepare.outputs.build-run-id }}"
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n yarmiplayservertv-windows -D windows
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n yarmiplayservertv-macos -D macos
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n updater-macos -D updater
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n yarmiplayservertv-linux -D linux
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n windows-store-msix -D msix
+          mkdir -p macos-out
+          mv macos/* updater/* macos-out/
+          ls -l windows macos-out linux msix
+
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-installers-unsigned
+          path: windows/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-macos
+          path: macos-out/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-linux
+          path: linux/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-store-msix-${{ needs.prepare.outputs.version }}
+          path: msix/*.msix
+          if-no-files-found: error
+          retention-days: 90
+
+  windows-installers:
+    needs: prepare
+    if: ${{ !(inputs.msstore || inputs.snap) && needs.prepare.outputs.build-run-id == '' }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -68,6 +177,12 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: windows-package
+          cache-workspace-crates: "true"
 
       - run: npm ci
 
@@ -145,8 +260,10 @@ jobs:
 
   # Waits on a Linux runner while the signing request awaits manual approval in SignPath.
   sign-windows:
-    needs: windows-installers
-    if: vars.SIGNPATH_ORGANIZATION_ID != ''
+    needs: [windows-installers, reuse]
+    if: >-
+      always() && vars.SIGNPATH_ORGANIZATION_ID != '' &&
+      (needs.windows-installers.result == 'success' || needs.reuse.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -157,9 +274,9 @@ jobs:
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
           project-slug: YarmiplayServerTV
           signing-policy-slug: release-signing
-          github-artifact-id: ${{ needs.windows-installers.outputs.artifact-id }}
+          github-artifact-id: ${{ needs.reuse.result == 'success' && needs.reuse.outputs.artifact-id || needs.windows-installers.outputs.artifact-id }}
           parameters: |
-            version: ${{ toJSON(needs.windows-installers.outputs.version) }}
+            version: ${{ toJSON(needs.reuse.result == 'success' && needs.reuse.outputs.version || needs.windows-installers.outputs.version) }}
           wait-for-completion-timeout-in-seconds: 21000
           output-artifact-directory: signed
 
@@ -173,7 +290,8 @@ jobs:
   # The macOS .dmg plus the .app.tar.gz the updater installs, and the Linux .deb and .AppImage, each signed
   # with the updater key.
   other-installers:
-    if: ${{ !(inputs.msstore || inputs.snap) }}
+    needs: prepare
+    if: ${{ !(inputs.msstore || inputs.snap) && needs.prepare.outputs.build-run-id == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -209,6 +327,12 @@ jobs:
         with:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: ${{ matrix.name == 'macos' && 'macos-package' || 'linux-package' }}
+          cache-workspace-crates: "true"
+
       - run: npm ci
 
       - name: Installers
@@ -242,9 +366,11 @@ jobs:
   # Windows installers with the updater key (after SignPath, which changes the files), writes latest.json and
   # attaches everything to the tag's release. Without SignPath it releases the unsigned Windows installers.
   publish:
-    needs: [windows-installers, sign-windows, other-installers]
+    needs: [windows-installers, sign-windows, other-installers, reuse]
     if: >-
-      always() && needs.windows-installers.result == 'success' && needs.other-installers.result == 'success' &&
+      always() &&
+      (needs.reuse.result == 'success' ||
+        (needs.windows-installers.result == 'success' && needs.other-installers.result == 'success')) &&
       (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
     runs-on: windows-latest
     timeout-minutes: 15
@@ -252,11 +378,13 @@ jobs:
       contents: write
     env:
       SIGNED: ${{ needs.sign-windows.result == 'success' }}
-      VERSION: ${{ needs.windows-installers.outputs.version }}
+      VERSION: ${{ needs.reuse.result == 'success' && needs.reuse.outputs.version || needs.windows-installers.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            packaging/linux/com.yarmiplay.servertv.metainfo.xml
 
       - uses: actions/download-artifact@v8
         with:
@@ -290,7 +418,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           cp signed/* release/
-          for f in release/*.msi release/*.exe; do npx --yes @tauri-apps/cli@2 signer sign "$f"; done
+          shopt -s nullglob
+          for f in release/*.msi release/*.exe release/*.deb release/*.AppImage release/*.app.tar.gz; do
+            npx --yes @tauri-apps/cli@2 signer sign "$f"
+          done
           python scripts/updater_manifest.py --dir release --version "$VERSION" --tag "v$VERSION" --repo "$GITHUB_REPOSITORY"
           rm release/*.sig
           ls -l release
@@ -307,9 +438,9 @@ jobs:
           else
             signing="The Windows installers aren't code signed, so Windows SmartScreen may warn: choose More info, then Run anyway."
           fi
-          notes="YarmiplayServerTV $VERSION for Windows (.msi or -setup.exe), macOS (.dmg) and Linux (.deb or .AppImage). Installed copies update themselves from here. Download page: https://servertv.yarmiplay.com/
-
-          $signing"
+          summary=$(python3 -c 'import xml.etree.ElementTree as ET; root=ET.parse("packaging/linux/com.yarmiplay.servertv.metainfo.xml").getroot(); p=root.find("releases/release/description/p"); print((p.text or "").strip())')
+          notes=$(printf '%s\n\nYarmiplayServerTV %s for Windows (.msi or -setup.exe), macOS (.dmg) and Linux (.deb or .AppImage). Installed copies update themselves from here. Download page: https://servertv.yarmiplay.com/\n\n%s\n' \
+            "$summary" "$VERSION" "$signing")
           if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" release/* -R "$GITHUB_REPOSITORY" --clobber
             gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --notes "$notes"
@@ -357,33 +488,30 @@ jobs:
           echo "release $tag ($commit), built by run ${run_id:-unknown}"
           { echo "tag=$tag"; echo "version=${tag#v}"; echo "commit=$commit"; echo "run-id=$run_id"; } >> "$GITHUB_OUTPUT"
 
-  # Builds the snap from the release's .deb, installs it and checks that the Syncplay server and the bundled
-  # Jellyfin start, then uploads it to SNAP_CHANNEL.
-  snap:
-    needs: store-release
+  # Packs the snap from this run's .deb while publish is still going, then the snap job only uploads it
+  # after the GitHub release exists. A hand-run that only republishes the snap skips this and builds below.
+  snap-build:
+    needs: [reuse, other-installers]
     if: >-
-      always() && needs.store-release.result == 'success' && vars.SNAP_NAME != '' &&
-      (inputs.snap || !inputs.msstore)
+      always() && !(inputs.msstore || inputs.snap) && vars.SNAP_NAME != '' &&
+      (needs.reuse.result == 'success' || needs.other-installers.result == 'success')
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
-      TAG: ${{ needs.store-release.outputs.tag }}
       SNAP_NAME: ${{ vars.SNAP_NAME }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.store-release.outputs.tag }}
 
-      - name: The release's .deb
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+      - uses: actions/download-artifact@v8
+        with:
+          name: installers-linux
+          path: deb
+
+      - run: |
           mkdir -p snap/local
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*_amd64.deb' -O snap/local/yarmiplayservertv.deb
+          mv deb/*.deb snap/local/yarmiplayservertv.deb
           sed -i "s/^name: .*/name: $SNAP_NAME/" snap/snapcraft.yaml
 
-      # On the runner itself (destructive mode needs the base's Ubuntu, 24.04 for core24), so packages come from
-      # the runner's Azure mirror instead of an LXD instance pulling an image and debs from archive.ubuntu.com.
       - id: build
         name: Build the snap
         run: |
@@ -397,9 +525,72 @@ jobs:
           sudo snap install --dangerous "${{ steps.build.outputs.snap }}"
           bash packaging/linux/snap-smoke-test.sh "$SNAP_NAME"
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: snap-bundle
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # Builds the snap from the release's .deb when this is a store-only rerun, installs it and checks that the
+  # Syncplay server and the bundled Jellyfin start, then uploads it to SNAP_CHANNEL. A full release uploads the
+  # snap snap-build already packed.
+  snap:
+    needs: [store-release, snap-build]
+    if: >-
+      always() && needs.store-release.result == 'success' && vars.SNAP_NAME != '' &&
+      (inputs.snap || !inputs.msstore) &&
+      (needs.snap-build.result == 'success' || needs.snap-build.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TAG: ${{ needs.store-release.outputs.tag }}
+      SNAP_NAME: ${{ vars.SNAP_NAME }}
+    steps:
+      - uses: actions/download-artifact@v8
+        if: needs.snap-build.result == 'success'
+        with:
+          name: snap-bundle
+          path: .
+
+      - id: pre
+        if: needs.snap-build.result == 'success'
+        run: echo "snap=$(ls *.snap)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: needs.snap-build.result != 'success'
+        with:
+          ref: ${{ needs.store-release.outputs.tag }}
+
+      - name: The release's .deb
+        if: needs.snap-build.result != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p snap/local
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p '*_amd64.deb' -O snap/local/yarmiplayservertv.deb
+          sed -i "s/^name: .*/name: $SNAP_NAME/" snap/snapcraft.yaml
+
+      # On the runner itself (destructive mode needs the base's Ubuntu, 24.04 for core24), so packages come from
+      # the runner's Azure mirror instead of an LXD instance pulling an image and debs from archive.ubuntu.com.
+      - id: build
+        if: needs.snap-build.result != 'success'
+        name: Build the snap
+        run: |
+          sudo snap install --classic snapcraft
+          sudo snapcraft pack --destructive-mode
+          echo "snap=$(ls *.snap)" >> "$GITHUB_OUTPUT"
+
+      - name: Install it and start it
+        if: needs.snap-build.result != 'success'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb xauth dbus-x11
+          sudo snap install --dangerous "${{ steps.build.outputs.snap }}"
+          bash packaging/linux/snap-smoke-test.sh "$SNAP_NAME"
+
       - uses: snapcore/action-publish@v1
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         with:
-          snap: ${{ steps.build.outputs.snap }}
+          snap: ${{ steps.pre.outputs.snap || steps.build.outputs.snap }}
           release: ${{ vars.SNAP_CHANNEL || 'stable' }}
