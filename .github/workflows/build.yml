@@ -304,7 +304,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # Tauri checks `rustup target list` for both architectures before lipo, even when
+      # cargo build is skipped. The runner already has the host target; the other is just std.
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - id: linked
         uses: actions/cache@v4
         with:
