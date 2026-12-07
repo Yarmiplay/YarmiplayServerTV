@@ -1,5 +1,30 @@
 name: Build
 
+# PR CI and the push to main. Installers are built once here; the tag-triggered Release workflow
+# downloads these artifacts (it does not compile again) and signs, publishes, and uploads them.
+#
+# Wall-clock layout (jobs run in parallel; the slowest one is the critical path):
+#   test                         ubuntu   debug tests + Syncplay interop
+#   package/windows              windows  release installers + unsigned .msix
+#   package/linux                ubuntu   .deb and .AppImage
+#   macos-x64                    macos    x86_64 release binary only
+#   macos-arm                    macos    aarch64 release binary only
+#   macos-universal              macos    needs both of the above, then lipo + the official dmg
+#                                          (scripts/ci_bundle_prebuilt.sh). Starts only after both
+#                                          compiles release their runners, so it cannot deadlock a
+#                                          one-slot macOS queue.
+#
+# Caches (do not change [profile.release] lto / codegen-units / opt-level; that changes the shipped binary):
+#   Swatinem/rust-cache@v2, workspaces: src-tauri, cache-workspace-crates: true
+#     windows, linux: key "<os>" and the job id "package" (add-job-id-key), i.e. prefix v0-rust-windows-package / v0-rust-linux-package
+#     both macOS arch jobs: shared-key "macos-package" (same prefix as the historical universal job, so a
+#       cold runner still restores dependency artifacts). The two jobs race to save it; dependencies match.
+#     test: no explicit key, job id "test" -> v0-rust-test-...
+#   actions/cache of the installer outputs (bin-v1-<id>-<hash of app sources>): a hit skips fat LTO
+#     and bundling. The hash includes Cargo.toml, so a version bump misses and relinks. Workflow-only edits hit.
+#
+# Cold caches still compile from source. macOS universal output is unchanged: one dmg and one updater .app.tar.gz.
+
 on:
   push:
     branches: [main]
@@ -12,6 +37,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Everything that changes the release binary. Cargo.toml's version is included, unlike rust-cache's key.
+  BIN_SOURCE: ${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
 
 jobs:
   # Rust unit tests, the UI type check, and two scripted Syncplay clients
@@ -25,7 +52,7 @@ jobs:
       - name: Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
             libdbus-1-dev libxdo-dev libssl-dev build-essential file patchelf
 
       - uses: actions/setup-node@v7
@@ -38,6 +65,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          cache-workspace-crates: "true"
 
       - name: The version has a release note for the Linux stores
         run: python3 scripts/linux_packaging.py check-metainfo "$(jq -r .version src-tauri/tauri.conf.json)"
@@ -93,7 +121,9 @@ jobs:
           name: interop-logs
           path: ${{ runner.temp }}/*.log
 
-  # Installers for each OS. The download page picks them up by their yarmiplayservertv- artifact names.
+  # Windows and Linux installers. macOS is the three jobs below so the universal bundle can
+  # depend on both architectures without waiting on Windows. The download page uses the
+  # yarmiplayservertv- artifact names.
   package:
     strategy:
       fail-fast: false
@@ -101,16 +131,21 @@ jobs:
         include:
           - os: windows-latest
             name: windows
-            args: ""
+            args: --bundles msi,nsis
             bundle: src-tauri/target/release/bundle
-          - os: macos-latest
-            name: macos
-            args: --target universal-apple-darwin
-            bundle: src-tauri/target/universal-apple-darwin/release/bundle
+            bin-id: windows-x64
+            rust-targets: ""
+            # Installers plus the exe the MSIX step wraps. Not the dependency tree.
+            linked: |
+              src-tauri/target/release/bundle
+              src-tauri/target/release/yarmiplayservertv.exe
           - os: ubuntu-22.04
             name: linux
-            args: ""
+            args: --bundles deb,appimage
             bundle: src-tauri/target/release/bundle
+            bin-id: linux-x64
+            rust-targets: ""
+            linked: src-tauri/target/release/bundle
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -123,7 +158,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
             libdbus-1-dev libxdo-dev libssl-dev build-essential file patchelf
 
       - uses: actions/setup-node@v7
@@ -133,25 +168,35 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.rust-targets }}
 
+      # key + job id "package" is the cache that already exists (v0-rust-windows-package / v0-rust-linux-package).
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
           key: ${{ matrix.name }}
+          add-job-id-key: "true"
+          cache-workspace-crates: "true"
+
+      # A hit means this source already linked and bundled.
+      - id: linked
+        uses: actions/cache@v4
+        with:
+          path: ${{ matrix.linked }}
+          key: bin-v1-${{ matrix.bin-id }}-${{ env.BIN_SOURCE }}
 
       - run: npm ci
 
-      - name: Build the installers
+      - name: Build
+        if: steps.linked.outputs.cache-hit != 'true'
         run: npx tauri build ${{ matrix.args }}
 
       - name: Collect
         run: |
-          mkdir out
+          mkdir -p out
           b="${{ matrix.bundle }}"
           case "${{ matrix.name }}" in
             windows) cp "$b"/msi/*.msi "$b"/nsis/*.exe out/ ;;
-            macos) cp "$b"/dmg/*.dmg out/ ;;
             linux) cp "$b"/deb/*.deb "$b"/appimage/*.AppImage out/ ;;
           esac
           ls -l out
@@ -160,4 +205,152 @@ jobs:
         with:
           name: yarmiplayservertv-${{ matrix.name }}
           path: out/*
+          if-no-files-found: error
+
+      - name: Jellyfin zip for the Store package
+        if: matrix.name == 'windows'
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/msix/cache
+          key: jellyfin-${{ hashFiles('src-tauri/jellyfin-manifest.json') }}
+
+      - name: Store package
+        if: matrix.name == 'windows'
+        run: pwsh -NoProfile -File scripts/make-msix.ps1 -NoBuild
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.name == 'windows'
+        with:
+          name: windows-store-msix
+          path: src-tauri/target/msix/*.msix
+          if-no-files-found: error
+          retention-days: 90
+
+  # One fat-LTO link per architecture. shared-key macos-package restores the historical universal cache.
+  macos-x64:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: macos-package
+          cache-workspace-crates: "true"
+      - id: linked
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/x86_64-apple-darwin/release/yarmiplayservertv
+          key: bin-v1-macos-x64-${{ env.BIN_SOURCE }}
+      - run: npm ci
+      - name: Build
+        if: steps.linked.outputs.cache-hit != 'true'
+        run: npx tauri build --target x86_64-apple-darwin --no-bundle
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-x64-bin
+          path: src-tauri/target/x86_64-apple-darwin/release/yarmiplayservertv
+          if-no-files-found: error
+          retention-days: 1
+
+  macos-arm:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: macos-package
+          cache-workspace-crates: "true"
+      - id: linked
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/aarch64-apple-darwin/release/yarmiplayservertv
+          key: bin-v1-macos-arm-${{ env.BIN_SOURCE }}
+      - run: npm ci
+      - name: Build
+        if: steps.linked.outputs.cache-hit != 'true'
+        run: npx tauri build --target aarch64-apple-darwin --no-bundle
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-arm-bin
+          path: src-tauri/target/aarch64-apple-darwin/release/yarmiplayservertv
+          if-no-files-found: error
+          retention-days: 1
+
+  # Lipo + the official Tauri bundler. A linked-cache hit is the dmg from this same source, so the
+  # compile jobs are not on the warm critical path.
+  macos-universal:
+    needs: [macos-x64, macos-arm]
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - id: linked
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/universal-apple-darwin/release/bundle
+          key: bin-v1-macos-universal-${{ env.BIN_SOURCE }}
+
+      - uses: actions/download-artifact@v8
+        if: steps.linked.outputs.cache-hit != 'true'
+        with:
+          name: macos-arm-bin
+          path: src-tauri/target/aarch64-apple-darwin/release
+      - uses: actions/download-artifact@v8
+        if: steps.linked.outputs.cache-hit != 'true'
+        with:
+          name: macos-x64-bin
+          path: src-tauri/target/x86_64-apple-darwin/release
+      - name: Bundle the universal app
+        if: steps.linked.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          npm ci
+          test -f src-tauri/target/aarch64-apple-darwin/release/yarmiplayservertv
+          test -f src-tauri/target/x86_64-apple-darwin/release/yarmiplayservertv
+          bash scripts/ci_bundle_prebuilt.sh --target universal-apple-darwin --bundles app,dmg \
+            --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          info=$(lipo -info src-tauri/target/universal-apple-darwin/release/yarmiplayservertv)
+          echo "$info"
+          echo "$info" | grep -q x86_64
+          echo "$info" | grep -q arm64
+
+      - name: Collect
+        run: |
+          mkdir -p out updater
+          b=src-tauri/target/universal-apple-darwin/release/bundle
+          version=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          cp "$b"/dmg/*.dmg out/
+          cp "$b"/macos/*.app.tar.gz "updater/YarmiplayServerTV_${version}_universal.app.tar.gz"
+          ls -l out updater
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yarmiplayservertv-macos
+          path: out/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: updater-macos
+          path: updater/*.app.tar.gz
           if-no-files-found: error
