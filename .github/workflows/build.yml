@@ -22,6 +22,7 @@ name: Build
 #     test: no explicit key, job id "test" -> v0-rust-test-...
 #   actions/cache of the installer outputs (bin-v1-<id>-<hash of app sources>): a hit skips fat LTO
 #     and bundling. The hash includes Cargo.toml, so a version bump misses and relinks. Workflow-only edits hit.
+#     hashFiles is written on each cache key. It is not valid in a workflow-level env, which fails the run before any job starts.
 #
 # Cold caches still compile from source. macOS universal output is unchanged: one dmg and one updater .app.tar.gz.
 
@@ -37,8 +38,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Everything that changes the release binary. Cargo.toml's version is included, unlike rust-cache's key.
-  BIN_SOURCE: ${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
 
 jobs:
   # Rust unit tests, the UI type check, and two scripted Syncplay clients
@@ -183,7 +182,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ matrix.linked }}
-          key: bin-v1-${{ matrix.bin-id }}-${{ env.BIN_SOURCE }}
+          key: bin-v1-${{ matrix.bin-id }}-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
 
       - run: npm ci
 
@@ -248,7 +247,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src-tauri/target/x86_64-apple-darwin/release/yarmiplayservertv
-          key: bin-v1-macos-x64-${{ env.BIN_SOURCE }}
+          key: bin-v1-macos-x64-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
       - run: npm ci
       - name: Build
         if: steps.linked.outputs.cache-hit != 'true'
@@ -281,7 +280,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src-tauri/target/aarch64-apple-darwin/release/yarmiplayservertv
-          key: bin-v1-macos-arm-${{ env.BIN_SOURCE }}
+          key: bin-v1-macos-arm-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
       - run: npm ci
       - name: Build
         if: steps.linked.outputs.cache-hit != 'true'
@@ -310,7 +309,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src-tauri/target/universal-apple-darwin/release/bundle
-          key: bin-v1-macos-universal-${{ env.BIN_SOURCE }}
+          key: bin-v1-macos-universal-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
 
       - uses: actions/download-artifact@v8
         if: steps.linked.outputs.cache-hit != 'true'
