@@ -48,7 +48,9 @@ Voice chat runs on the Syncplay port (no extra port to open) and is controlled f
 - `--voice` / `--no-voice` — set the voice switch and persist it (`syncplay.voice`).
 - `YARMIPLAYSERVERTV_VOICE=on|off` (also `1`/`0`, `true`/`false`) — same switch via environment; the CLI flag wins.
 - `--help` — prints supported flags.
-- Saved voice settings keys: `syncplay.voice`, `syncplay.voiceMaxParticipants`, `syncplay.voiceMaxBitrate`, `syncplay.voiceMaxPacketBytes`, `syncplay.voiceActivityPerSec`, `syncplay.voiceDiagnostics`, `syncplay.voiceFec`, and `syncplay.voiceDtx`.
+- Saved voice settings keys: `syncplay.voice`, `syncplay.voiceProvider`, `syncplay.voiceMaxParticipants`, `syncplay.voiceMaxBitrate`, `syncplay.voiceMaxPacketBytes`, `syncplay.voiceActivityPerSec`, `syncplay.voiceDiagnostics`, `syncplay.voiceFec`, `syncplay.voiceDtx`, and `syncplay.discordAppId`.
+- `syncplay.voiceProvider` is `yv1` by default (built-in relay). Set it to `discordLobby` only if you want Discord Application Lobbies.
+- `syncplay.discordAppId` is optional and empty by default. It is used only when `syncplay.voiceProvider` is `discordLobby`. Enter the host's own Discord Application ID; nothing is prefilled.
 
 Run the standalone headless Syncplay + relay server (follows the same `--voice` / `--no-voice` flags):
 

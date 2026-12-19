@@ -55,7 +55,8 @@ fn voice_policy(s: &crate::config::SyncplaySettings) -> crate::syncplay::voice::
         diagnostics: s.voice_diagnostics,
         fec: s.voice_fec,
         dtx: s.voice_dtx,
-        discord_app_id: s.discord_app_id.clone(),
+        discord_lobby: s.voice_provider == crate::config::VoiceProvider::DiscordLobby,
+        discord_app_id: s.discord_app_id.trim().to_string(),
     }
 }
 

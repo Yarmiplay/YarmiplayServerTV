@@ -3174,6 +3174,10 @@ mod tests {
         assert_eq!(out[0]["Yarmiplay"]["voice"]["mux"], "syncplay");
         assert_eq!(out[0]["Yarmiplay"]["voice"]["enabled"], true);
         assert!(out[0]["Yarmiplay"]["voice"].get("udpPort").is_none());
+        assert!(out[0]["Yarmiplay"]["voice"].get("provider").is_none());
+        assert!(out[0]["Yarmiplay"]["voice"].get("appId").is_none());
+        assert!(out[0]["Yarmiplay"]["voice"].get("lobbyId").is_none());
+        assert!(out[0]["Yarmiplay"]["voice"].get("lobbySecret").is_none());
         assert_eq!(out[0]["Yarmiplay"]["voice"]["maxParticipants"], 8);
         assert!(s.ext_info()["capabilities"].get("voice").is_none());
 
@@ -3246,6 +3250,17 @@ mod tests {
         let to_b = drain(&mut b);
         let to_c = drain(&mut c);
         assert_eq!(yarmiplay_of(&to_a, "voiceJoined")[0]["participantId"], "c1");
+        assert_eq!(yarmiplay_of(&to_a, "voiceJoined")[0]["transport"], "yv1");
+        assert!(yarmiplay_of(&to_a, "voiceJoined")[0]
+            .get("provider")
+            .is_none());
+        assert!(yarmiplay_of(&to_a, "voiceJoined")[0].get("appId").is_none());
+        assert!(yarmiplay_of(&to_a, "voiceJoined")[0]
+            .get("lobbyId")
+            .is_none());
+        assert!(yarmiplay_of(&to_a, "voiceJoined")[0]
+            .get("lobbySecret")
+            .is_none());
         assert!(
             yarmiplay_of(&to_a, "voiceJoined")[0]["key"]
                 .as_str()

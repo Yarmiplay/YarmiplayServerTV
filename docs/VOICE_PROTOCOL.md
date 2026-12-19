@@ -81,6 +81,8 @@ When `capabilities.voice` is true, the same `features.yarmiplay` object (and the
 | `wsPath` | Legacy browser socket, still on `port` (section 6.4). New clients use section 6.0.2 instead. |
 | `maxParticipants` | Voice seats in one room (`syncplay.voiceMaxParticipants`, 1–32, default 8). Syncplay itself can have more people. Lowering the cap does not remove people already in voice; the next join is refused. |
 
+When the host selects Discord Application Lobbies (`syncplay.voiceProvider` = `discordLobby`) and has entered a non-empty Discord Application ID (`syncplay.discordAppId`), the same `voice` object also carries `"provider": "discord-lobby"` and `"appId"` set to that ID. When the built-in relay is selected (the default) or the ID is empty, those fields are omitted and clients use the built-in yv1 relay on the Syncplay port.
+
 `udpPort`, `tcpPort`, and `fingerprint` are **not** sent. Server 2.0 used them for a separate UDP/TCP listener on port 9000 and a separate certificate. Server 2.1.0 does not listen there. A client that still opens port 9000 will not reach voice. A client that only speaks JSON lines is unaffected, because the server never writes a voice frame to a connection that did not opt in (section 6.0).
 
 These appear in:
@@ -145,6 +147,8 @@ The server answers with `voiceJoined`, or with `voiceClosed` (`full`, `version`,
 `token` is 16 lower-case hex characters (a big-endian u64). It identifies this seat on the media channel. `key` is standard base64 (no newlines) of the 32-byte AES-256-GCM key for this seat. Both are secrets of this connection. The server never sends one seat's key to another seat. A later `voiceJoin` on the same connection replaces both; the previous token stops working.
 
 `port` is the Syncplay port. Do not open a new socket to it.
+
+When Discord Application Lobbies are active and the host has entered a non-empty Discord Application ID, `voiceJoined` also carries `"provider": "discord-lobby"`, `"appId"`, `"lobbyId"`, and `"lobbySecret"`. When the built-in relay is selected or the ID is empty, those fields are omitted. The yv1 token, key, and mux path are always present.
 
 ### 5.3 `voicePeers` (server to client)
 
