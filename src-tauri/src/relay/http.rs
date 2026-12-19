@@ -21,6 +21,28 @@ fn status(code: StatusCode, msg: &str) -> Response<Body> {
     r
 }
 
+fn range_unsatisfiable(size: u64) -> Response<Body> {
+    let mut r = status(StatusCode::RANGE_NOT_SATISFIABLE, "");
+    if let Ok(v) = HeaderValue::from_str(&format!("bytes */{size}")) {
+        r.headers_mut().insert(header::CONTENT_RANGE, v);
+    }
+    r
+}
+
+pub fn get_segments(relay: &Relay, room: &str, id: &str, from: usize) -> Response<Body> {
+    let Some(body) = relay.growing_segments(room, id, from) else {
+        return status(StatusCode::NOT_FOUND, "No such growing file in your room");
+    };
+    let mut r = Response::new(Body::from(body.to_string()));
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    r.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unsatisfiable;
 
@@ -101,22 +123,47 @@ pub async fn get_file(
     let Some(info) = relay.file_info(room, id) else {
         return status(StatusCode::NOT_FOUND, "No such file in your room");
     };
-    let size = info.size;
+    const PREFETCH_CAP: u64 = 96 << 20;
+    let growing = info.growing || info.live;
+    let written = if growing { info.written } else { info.size };
+    let size = if growing { written.max(info.size) } else { info.size };
+    if growing {
+        if let Some(raw) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+            if let Some(spec) = raw.trim().strip_prefix("bytes=") {
+                let start = spec.split('-').next().unwrap_or("").trim();
+                if let Ok(start) = start.parse::<u64>() {
+                    if start >= written {
+                        return range_unsatisfiable(written);
+                    }
+                    if mode == Mode::Prefetch && start >= PREFETCH_CAP {
+                        return range_unsatisfiable(written);
+                    }
+                }
+            }
+        } else if mode == Mode::Prefetch && written == 0 {
+            return range_unsatisfiable(written);
+        }
+    }
+    let range_size = if growing { written.max(1) } else { size };
     let range = match parse_range(
         headers.get(header::RANGE).and_then(|v| v.to_str().ok()),
-        size,
+        range_size,
     ) {
         Ok(r) => r,
-        Err(Unsatisfiable) => {
-            let mut r = status(StatusCode::RANGE_NOT_SATISFIABLE, "");
-            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{size}")) {
-                r.headers_mut().insert(header::CONTENT_RANGE, v);
-            }
-            return r;
-        }
+        Err(Unsatisfiable) => return range_unsatisfiable(if growing { written } else { size }),
     };
-    let (start, end) = range.unwrap_or((0, size.saturating_sub(1)));
-    let len = if size == 0 { 0 } else { end - start + 1 };
+    let (mut start, mut end) = range.unwrap_or((0, range_size.saturating_sub(1)));
+    if growing {
+        if !info.growing {
+            end = end.min(written.saturating_sub(1));
+        }
+        if mode == Mode::Prefetch {
+            end = end.min(PREFETCH_CAP.saturating_sub(1)).min(written.saturating_sub(1));
+        }
+        start = start.min(end);
+    }
+    let size = if growing { written } else { info.size };
+    let len = if size == 0 { 0 } else { end.saturating_sub(start) + 1 };
 
     let body = if *method == Method::HEAD || len == 0 {
         Body::empty()

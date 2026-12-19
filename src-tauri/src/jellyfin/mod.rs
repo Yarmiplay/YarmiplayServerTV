@@ -1,6 +1,7 @@
 //! Jellyfin: on-demand install, configuration and a supervised child process.
 
 pub mod api;
+pub mod cert;
 pub mod db;
 pub mod https;
 pub mod installer;
@@ -47,6 +48,9 @@ pub struct JellyfinStatus {
     pub wizard_completed: Option<bool>,
     pub server_name: Option<String>,
     pub server_id: Option<String>,
+    /// Which certificate the HTTPS port is using.
+    pub cert: Option<String>,
+    pub cert_warning: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -270,6 +274,14 @@ impl JellyfinManager {
                     }
                 }
             };
+
+            if let Err(e) = cert::probe_http_port(d.http_port) {
+                self.fail(e);
+                if rx.changed().await.is_err() {
+                    return;
+                }
+                continue;
+            }
 
             let dirs = DataDirs::under(&self.root);
             if let Err(e) = dirs.ensure() {

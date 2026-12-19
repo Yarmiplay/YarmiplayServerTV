@@ -83,6 +83,12 @@ pub struct Extensions {
     pub subs_upstream: Option<mux::SubsUpstream>,
     /// Voice relay, filled in once its sockets are bound. Shared with the HTTP mux.
     pub voice: Arc<Mutex<Option<Arc<VoiceHub>>>>,
+    /// Custom libraries provider. Stock builds leave this empty (routes 404).
+    pub libraries: Option<Arc<dyn super::libraries::LibraryProvider>>,
+    /// Poster cache used by the libraries image route.
+    pub images: Option<super::images::ImageCache>,
+    /// Optional room event consumer. Stock builds attach none.
+    pub room_events: Option<super::events::RoomEventLink>,
 }
 
 pub struct SyncplayServer {
@@ -130,6 +136,12 @@ impl Shared {
 
     /// Hand queued [`Effect`]s to the relay, Jellyfin and Plex.
     fn dispatch(self: &Arc<Self>) {
+        if let Some(link) = &self.ext.room_events {
+            let events = self.state.lock().take_events();
+            for event in events {
+                let _ = link.events.send(event);
+            }
+        }
         let effects = self.state.lock().take_effects();
         for effect in effects {
             match effect {
@@ -250,7 +262,23 @@ impl SyncplayServer {
         let mut lan = crate::net::ip::lan_addresses(port);
         let mut st = ServerState::new(opts.clone());
         st.set_tls(tls_info(&tls, &lan));
+        if let Some(store) = ext.devices.clone() {
+            let approved = store.clone();
+            st.set_admission_hook(Some(super::admission::hook(
+                store,
+                Arc::new(move |fp| approved.is_approved(fp)),
+            )));
+        }
+        if let Some(lib) = &ext.libraries {
+            st.set_libraries(lib.enabled());
+        }
+        if ext.room_events.is_some() {
+            st.set_record_events(true);
+        }
         let state = Arc::new(Mutex::new(st));
+        if let Some(link) = &ext.room_events {
+            (link.attach)(super::events::RoomControl::new(Arc::downgrade(&state)));
+        }
         let discovery = match &ext.devices {
             Some(d) => discovery::start(port, &state, d.server_id()).await,
             None => None,
@@ -295,6 +323,7 @@ impl SyncplayServer {
                     tokio::select! {
                         accepted = listener.accept() => {
                             let Ok((stream, peer)) = accepted else { continue };
+                            crate::watchdog::note_accept();
                             // IPv4 clients on the dual-stack socket show up as ::ffff:a.b.c.d.
                             let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
                             let _ = stream.set_nodelay(true);
@@ -559,6 +588,7 @@ fn relay_voice(shared: &Shared, id: ConnId, tx: &UnboundedSender<Out>, packet: &
 
 /// What the first byte says, unless vanilla mode keeps the port Syncplay-only.
 async fn sniff_http(stream: TcpStream, peer: SocketAddr, shared: &Shared) -> Option<TcpStream> {
+    let _sniff = crate::watchdog::InFlight::enter(&crate::watchdog::SNIFF);
     if shared.state.lock().vanilla() {
         return Some(stream);
     }
@@ -579,6 +609,7 @@ async fn sniff_http(stream: TcpStream, peer: SocketAddr, shared: &Shared) -> Opt
                     cap_syncplay_send_buffer(&stream, peer);
                 }
             }
+            let _handoff = crate::watchdog::InFlight::enter(&crate::watchdog::HANDOFF);
             let meta = ConnMeta { peer, tls: false };
             let _ = shared.http.send((Box::new(stream), meta)).await;
             None
@@ -588,6 +619,7 @@ async fn sniff_http(stream: TcpStream, peer: SocketAddr, shared: &Shared) -> Opt
             let mut config = (*bundle.config).clone();
             config.alpn_protocols = vec![b"http/1.1".to_vec()];
             let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+            crate::watchdog::note_handshake();
             match tokio::time::timeout(Duration::from_secs(15), acceptor.accept(stream)).await {
                 Ok(Ok(tls)) => hand_https(tls, peer, shared).await,
                 Ok(Err(e)) => debug!(%peer, error = %e, "HTTPS handshake failed"),
@@ -643,6 +675,7 @@ async fn hand_https(
         pos: 0,
         inner: tls,
     };
+    let _handoff = crate::watchdog::InFlight::enter(&crate::watchdog::HANDOFF);
     let meta = ConnMeta { peer, tls: true };
     let _ = shared.http.send((Box::new(io), meta)).await;
 }
@@ -766,6 +799,7 @@ async fn run_session<S>(
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    let _session = crate::watchdog::InFlight::enter(&crate::watchdog::SESSION);
     let (tx, rx) = unbounded_channel::<Out>();
     let stream = reader;
     let (rd, wr) = tokio::io::split(stream);
@@ -1191,6 +1225,30 @@ impl Handshake<'_> {
                     return None;
                 }
             };
+        let room = self
+            .hello
+            .get("room")
+            .and_then(|r| r.get("name"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        self.store.set_pending_room(&fp, room.clone());
+        if let Some(room) = room.as_deref() {
+            if let Some(label) = super::admission::label_for(self.store, &fp, room) {
+                let max = self.shared.state.lock().max_chat_len();
+                let lines = super::admission::join_notice(&label, max);
+                let posted = {
+                    let mut st = self.shared.state.lock();
+                    lines.iter().all(|line| {
+                        st.inject_chat(room, super::events::SERVER_SPEAKER, line)
+                    })
+                };
+                if posted {
+                    self.store.mark_announced(&fp);
+                }
+            }
+        }
         struct PendingGuard<'a> {
             store: &'a DeviceStore,
             fp: String,

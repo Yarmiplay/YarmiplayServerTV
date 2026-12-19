@@ -198,6 +198,7 @@ pub struct App {
     upnp_desired: Mutex<DesiredMaps>,
     /// Jellyfin's HTTPS port, served by the app with the full certificate chain.
     jellyfin_https: crate::jellyfin::https::HttpsFront,
+    jellyfin_cert: RwLock<Option<(String, Option<String>)>>,
     /// One folder sort at a time (the button and the keep-sorted pass).
     sort_lock: tokio::sync::Mutex<()>,
     applied_fingerprint: Mutex<Option<String>>,
@@ -216,6 +217,8 @@ pub struct App {
     plex_owned: Mutex<Option<(String, bool)>>,
     plex_owned_failed_at: Mutex<Option<Instant>>,
     plex_share: Mutex<PlexShareState>,
+    libraries: Arc<crate::syncplay::libraries::LibraryRegistry>,
+    images: crate::syncplay::images::ImageCache,
 }
 
 impl App {
@@ -259,7 +262,12 @@ impl App {
             settings.syncplay.relay_effective(),
         );
         let devices = Arc::new(DeviceStore::load(paths.syncplay_devices_file()));
+        let images = crate::syncplay::images::ImageCache::new(paths.data.join("library-images"));
+        let libraries = Arc::new(crate::syncplay::libraries::LibraryRegistry::new());
+        libraries.set_images(images.clone());
         Arc::new(Self {
+            libraries,
+            images,
             relay,
             devices,
             plex: PlexManager::new(notify.clone()),
@@ -274,6 +282,7 @@ impl App {
             share: Mutex::new(ShareState::default()),
             share_lock: tokio::sync::Mutex::new(()),
             jellyfin_https: crate::jellyfin::https::HttpsFront::new(tls.store()),
+            jellyfin_cert: RwLock::new(None),
             tls,
             jellyfin,
             upnp: Arc::new(UpnpManager::default()),
@@ -475,6 +484,9 @@ impl App {
             mal_upstream: None,
             subs_upstream: None,
             voice: std::sync::Arc::new(parking_lot::Mutex::new(None)),
+            libraries: Some(self.libraries.clone()),
+            images: Some(self.images.clone()),
+            room_events: None,
         }
     }
 
@@ -586,8 +598,26 @@ impl App {
         // the certificate's full chain (Jellyfin's own HTTPS would leave out the
         // cross-signed root that older devices need). A PFX from versions that
         // let Jellyfin do it goes.
-        let https_on = s.jellyfin.enabled && cert.is_some();
+        let https_on = s.jellyfin.enabled;
         let _ = std::fs::remove_file(self.jellyfin.pfx_path());
+        let chosen = crate::jellyfin::cert::choose(
+            &s.jellyfin.cert_path,
+            &s.jellyfin.key_path,
+            cert.clone(),
+            cert.as_ref()
+                .map(|c| c.host.as_str())
+                .or(self.tls.status().host.as_deref())
+                .unwrap_or("yarmiplayservertv.local"),
+            &self.paths.jellyfin_root(),
+            &self.paths.data,
+            s.jellyfin.https_port,
+        );
+        if chosen.follow_acme {
+            self.jellyfin_https.set_preferred(None);
+        } else {
+            self.jellyfin_https.set_preferred(chosen.bundle.clone());
+        }
+        *self.jellyfin_cert.write() = Some((chosen.label.clone(), chosen.warning.clone()));
         self.jellyfin_https
             .apply(https_on.then_some((s.jellyfin.https_port, s.jellyfin.http_port)));
         if s.jellyfin.enabled {
@@ -1005,6 +1035,10 @@ impl App {
         jellyfin.https = jellyfin.phase == "running" && self.jellyfin_https.active();
         if jellyfin.error.is_none() {
             jellyfin.error = self.jellyfin_https.error();
+        }
+        if let Some((label, warning)) = self.jellyfin_cert.read().clone() {
+            jellyfin.cert = Some(label);
+            jellyfin.cert_warning = warning;
         }
         let addresses = self.addresses(&s, &jellyfin);
         let voice = {

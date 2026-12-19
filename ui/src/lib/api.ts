@@ -134,6 +134,9 @@ export interface JellyfinSettings {
   guestUserId: string | null;
   /** Library folders whose loose episodes are sorted into show folders as they arrive. */
   keepSorted: string[];
+  /** Leave empty to choose a certificate automatically. */
+  certPath: string;
+  keyPath: string;
 }
 
 export interface PlexInvite {
@@ -305,6 +308,8 @@ export interface JellyfinStatus {
   wizardCompleted: boolean | null;
   serverName: string | null;
   serverId: string | null;
+  cert?: string | null;
+  certWarning?: string | null;
 }
 
 export interface PlexStatus {

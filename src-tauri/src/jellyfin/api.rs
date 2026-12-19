@@ -596,7 +596,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("locked");
         std::fs::create_dir(&dir).unwrap();
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o0)).unwrap();
         let empty = library_locations_empty(&[dir.display().to_string()]);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(!empty, "a directory we cannot read is not empty");

@@ -10,8 +10,11 @@
 //! go first).
 
 pub mod cache;
+pub mod growing;
 pub mod http;
 pub mod scheduler;
+
+pub use growing::{GrowingFile, GrowingMedia, GrowingSource, GrowingWriter, LocalSource, Segment};
 
 use crate::syncplay::ext::{Effect, OfferedFile};
 use crate::syncplay::room::{ConnId, ServerState};
@@ -88,10 +91,14 @@ struct RelayFile {
     rate: RateMeter,
     last_used: Instant,
     progress: watch::Sender<u64>,
+    local: Option<Arc<dyn LocalSource>>,
 }
 
 impl RelayFile {
     fn cached_bytes(&self) -> u64 {
+        if let Some(local) = &self.local {
+            return local.have_bytes();
+        }
         self.chunks
             .iter()
             .enumerate()
@@ -396,6 +403,7 @@ impl Relay {
                 rate: RateMeter::default(),
                 last_used: now,
                 progress: watch::channel(0).0,
+                local: None,
             });
             if !entry.seeders.contains(&conn) {
                 entry.seeders.push(conn);
@@ -408,6 +416,75 @@ impl Relay {
         let list = room_list(st, room);
         st.sent.insert(room.to_string(), list.clone());
         st.out.push(Msg::Room(room.to_string(), "files", list));
+    }
+
+    /// Register a local (possibly growing) file in `room`. `None` while the
+    /// relay is off or `size` is 0.
+    pub fn add_local(
+        &self,
+        room: &str,
+        name: &str,
+        size: u64,
+        duration: f64,
+        quick_hash: &str,
+        source: Arc<dyn LocalSource>,
+    ) -> Option<String> {
+        let mut st = self.inner.st.lock();
+        if !st.enabled || size == 0 {
+            return None;
+        }
+        let id = file_id(room, size, quick_hash);
+        let now = Instant::now();
+        st.files.insert(
+            id.clone(),
+            RelayFile {
+                room: room.to_string(),
+                name: name.to_string(),
+                size,
+                duration,
+                quick_hash: quick_hash.to_string(),
+                seeders: Vec::new(),
+                chunks: Vec::new(),
+                readers: HashMap::new(),
+                penalties: HashMap::new(),
+                rate: RateMeter::default(),
+                last_used: now,
+                progress: watch::channel(0).0,
+                local: Some(source),
+            },
+        );
+        let list = room_list(&mut st, room);
+        st.sent.insert(room.to_string(), list.clone());
+        st.out.push(Msg::Room(room.to_string(), "files", list));
+        drop(st);
+        self.flush();
+        Some(id)
+    }
+
+    pub fn growing_segments(&self, room: &str, id: &str, from: usize) -> Option<Value> {
+        let st = self.inner.st.lock();
+        if !st.enabled {
+            return None;
+        }
+        let f = st.files.get(id).filter(|f| f.room == room)?;
+        let local = f.local.as_ref()?;
+        let (media, segs) = local.segments(from)?;
+        Some(json!({
+            "growing": media.growing,
+            "live": media.live,
+            "length": media.length,
+            "from": from,
+            "segments": segs,
+        }))
+    }
+
+    pub fn growing_media(&self, room: &str, id: &str) -> Option<GrowingMedia> {
+        let st = self.inner.st.lock();
+        st.files
+            .get(id)
+            .filter(|f| f.room == room)
+            .and_then(|f| f.local.as_ref())
+            .and_then(|l| l.media())
     }
 
     /// `conn` no longer serves `file`: cancel its uploads for it.
@@ -880,20 +957,21 @@ fn room_list(st: &mut State, room: &str) -> Value {
         .filter(|(_, f)| f.room == room)
         .filter_map(|(id, f)| {
             let cached = f.cached_bytes();
-            (!f.seeders.is_empty() || cached > 0).then(|| {
-                (
-                    f.name.clone(),
-                    json!({
-                        "id": id,
-                        "name": f.name,
-                        "size": f.size,
-                        "duration": f.duration,
-                        "quickHash": f.quick_hash,
-                        "sources": f.seeders.len(),
-                        "cachedBytes": cached,
-                        "rate": f.rate.rate(now),
-                    }),
-                )
+            (!f.seeders.is_empty() || cached > 0 || f.local.is_some()).then(|| {
+                let mut v = json!({
+                    "id": id,
+                    "name": f.name,
+                    "size": f.size,
+                    "duration": f.duration,
+                    "quickHash": f.quick_hash,
+                    "sources": f.seeders.len(),
+                    "cachedBytes": cached,
+                    "rate": f.rate.rate(now),
+                });
+                if let Some(media) = f.local.as_ref().and_then(|l| l.media()) {
+                    v["media"] = serde_json::to_value(media).unwrap_or(Value::Null);
+                }
+                (f.name.clone(), v)
             })
         })
         .collect();
@@ -906,6 +984,9 @@ fn room_list(st: &mut State, room: &str) -> Value {
 pub struct FileInfo {
     pub name: String,
     pub size: u64,
+    pub growing: bool,
+    pub live: bool,
+    pub written: u64,
 }
 
 impl Relay {
@@ -917,9 +998,18 @@ impl Relay {
         st.files
             .get(id)
             .filter(|f| f.room == room)
-            .map(|f| FileInfo {
-                name: f.name.clone(),
-                size: f.size,
+            .map(|f| {
+                let media = f.local.as_ref().and_then(|l| l.media());
+                FileInfo {
+                    name: f.name.clone(),
+                    size: f.size,
+                    growing: media.as_ref().is_some_and(|m| m.growing),
+                    live: media.as_ref().is_some_and(|m| m.live),
+                    written: media
+                        .as_ref()
+                        .map(|m| m.length)
+                        .unwrap_or_else(|| f.cached_bytes()),
+                }
             })
     }
 
@@ -929,12 +1019,17 @@ impl Relay {
         let st = self.inner.st.lock();
         st.files.values().any(|f| {
             f.room == room
+                && f.local.is_none()
                 && f.readers.values().any(|r| {
                     if r.mode != Mode::Stream {
                         return false;
                     }
                     let end = (r.chunk + 2).min(f.chunks.len() as u64);
-                    (r.chunk..end).any(|i| f.chunks[i as usize].state != ChunkState::Done)
+                    (r.chunk..end).any(|i| {
+                        f.chunks
+                            .get(i as usize)
+                            .is_some_and(|c| c.state != ChunkState::Done)
+                    })
                 })
         })
     }
@@ -987,6 +1082,25 @@ impl Relay {
         let index = offset / CHUNK;
         let within = offset % CHUNK;
         loop {
+            let local = {
+                let st = self.inner.st.lock();
+                st.files.get(id).and_then(|f| f.local.clone())
+            };
+            if let Some(source) = local {
+                if let Some(data) = source.read(offset, max).await {
+                    if !data.is_empty() {
+                        return Some(data);
+                    }
+                    if !source.media().is_some_and(|m| m.growing) {
+                        return Some(data);
+                    }
+                }
+                tokio::time::timeout(READ_STALL, rx.changed())
+                    .await
+                    .ok()?
+                    .ok()?;
+                continue;
+            }
             let ready = {
                 let mut st = self.inner.st.lock();
                 rx.borrow_and_update();

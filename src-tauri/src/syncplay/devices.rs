@@ -8,7 +8,7 @@
 //! decision to the connection that is waiting.
 
 use super::managed;
-use crate::paths::write_atomic;
+use crate::paths::{load_durable, write_atomic};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use parking_lot::Mutex;
@@ -81,6 +81,19 @@ struct Pending {
     decision: watch::Sender<Decision>,
     connections: usize,
     last_connected: Instant,
+    announced_at: Option<Instant>,
+    room: Option<String>,
+}
+
+/// A device waiting for approval, as room chat sees it.
+#[derive(Debug, Clone)]
+pub struct OpenRequest {
+    pub fingerprint: String,
+    pub username: String,
+    pub device_name: String,
+    pub ip: String,
+    pub announced_at: Option<Instant>,
+    pub room: Option<String>,
 }
 
 struct Inner {
@@ -91,6 +104,7 @@ struct Inner {
 pub struct DeviceStore {
     path: Option<PathBuf>,
     inner: Mutex<Inner>,
+    allow_persist: bool,
 }
 
 fn unix_now() -> i64 {
@@ -116,30 +130,43 @@ fn clean_name(name: &str) -> String {
 
 impl DeviceStore {
     /// Load the saved devices, creating this server's id on first use.
+    /// A damaged file is quarantined and restored from backup; the identity
+    /// is never silently regenerated over a file that could not be recovered.
     pub fn load(path: PathBuf) -> Self {
-        let mut file: DeviceFile = std::fs::read(&path)
-            .ok()
-            .and_then(|raw| match serde_json::from_slice(&raw) {
-                Ok(f) => Some(f),
-                Err(e) => {
-                    warn!(error = %e, "Syncplay device list unreadable, starting empty");
-                    None
-                }
-            })
-            .unwrap_or_default();
-        let fresh = file.server_id.is_empty() || file.room_salt.is_empty();
-        if file.server_id.is_empty() {
+        let loaded = load_durable(
+            &path,
+            |raw| serde_json::from_slice::<DeviceFile>(raw).ok(),
+            |f: &DeviceFile| serde_json::to_vec_pretty(f).map_err(|e| e.to_string()),
+        );
+        if let Some(w) = &loaded.warning {
+            warn!("{w}");
+        }
+        let mut file = loaded.value.unwrap_or_default();
+        let recovered = !file.server_id.is_empty();
+        let fresh = loaded.absent && (file.server_id.is_empty() || file.room_salt.is_empty());
+        if file.server_id.is_empty() && loaded.allow_persist {
             file.server_id = hex::encode(rand::random::<[u8; 16]>());
         }
-        if file.room_salt.is_empty() {
+        if file.room_salt.is_empty() && loaded.allow_persist {
             file.room_salt = managed::generate_salt();
         }
+        if file.server_id.is_empty() {
+            // Unrecoverable: keep an in-memory identity so the process can run,
+            // but do not write it over the quarantined file.
+            file.server_id = hex::encode(rand::random::<[u8; 16]>());
+            if file.room_salt.is_empty() {
+                file.room_salt = managed::generate_salt();
+            }
+            warn!("Syncplay device list could not be recovered; identity is held in memory only");
+        }
+        let _ = recovered;
         let store = Self {
             path: Some(path),
             inner: Mutex::new(Inner {
                 file,
                 pending: Vec::new(),
             }),
+            allow_persist: loaded.allow_persist,
         };
         if fresh {
             if let Err(e) = store.save(&store.inner.lock()) {
@@ -161,6 +188,7 @@ impl DeviceStore {
                 },
                 pending: Vec::new(),
             }),
+            allow_persist: true,
         }
     }
 
@@ -168,6 +196,9 @@ impl DeviceStore {
         let Some(path) = &self.path else {
             return Ok(());
         };
+        if !self.allow_persist {
+            return Err("the Syncplay device list was not saved because the previous file could not be recovered".into());
+        }
         let json = serde_json::to_vec_pretty(&inner.file).map_err(|e| e.to_string())?;
         write_atomic(path, &json)
     }
@@ -260,8 +291,54 @@ impl DeviceStore {
             decision: tx,
             connections: 1,
             last_connected: now,
+            announced_at: None,
+            room: None,
         });
         Ok(rx)
+    }
+
+    /// Remember the room from the waiting device's Hello (`None` = tray only).
+    pub fn set_pending_room(&self, fingerprint: &str, room: Option<String>) {
+        let mut inner = self.inner.lock();
+        if let Some(p) = inner
+            .pending
+            .iter_mut()
+            .find(|p| p.view.fingerprint == fingerprint)
+        {
+            p.room = room.filter(|r| !r.is_empty());
+        }
+    }
+
+    pub fn mark_announced(&self, fingerprint: &str) {
+        let mut inner = self.inner.lock();
+        if let Some(p) = inner
+            .pending
+            .iter_mut()
+            .find(|p| p.view.fingerprint == fingerprint)
+        {
+            p.announced_at = Some(Instant::now());
+        }
+    }
+
+    /// Requests still connected or within the pending TTL, newest announcement first.
+    pub fn open_requests(&self) -> Vec<OpenRequest> {
+        let inner = self.inner.lock();
+        let now = Instant::now();
+        let mut out: Vec<OpenRequest> = inner
+            .pending
+            .iter()
+            .filter(|p| p.connections > 0 || now.duration_since(p.last_connected) < PENDING_TTL)
+            .map(|p| OpenRequest {
+                fingerprint: p.view.fingerprint.clone(),
+                username: p.view.username.clone(),
+                device_name: p.view.name.clone(),
+                ip: p.view.ip.clone(),
+                announced_at: p.announced_at,
+                room: p.room.clone(),
+            })
+            .collect();
+        out.sort_by_key(|a| std::cmp::Reverse(a.announced_at));
+        out
     }
 
     /// A connection waiting on `fingerprint`'s request went away.

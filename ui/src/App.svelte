@@ -12,6 +12,7 @@
   import Network from "./screens/Network.svelte";
   import Logs from "./screens/Logs.svelte";
   import About from "./screens/About.svelte";
+  import Icon, { type IconName } from "./lib/Icon.svelte";
 
   type Screen = "dashboard" | "syncplay" | "voice" | "jellyfin" | "plex" | "network" | "logs" | "about";
   let screen = $state<Screen>("dashboard");
@@ -25,18 +26,20 @@
     const s = store.snap;
     const pill = (f: (s: NonNullable<typeof store.snap>) => Pill) => (s ? f(s) : null);
     return [
-      { id: "dashboard" as Screen, label: "Dashboard", pill: null },
-      { id: "syncplay" as Screen, label: "Syncplay", pill: pill(syncplayPill) },
-      { id: "voice" as Screen, label: "Voice", pill: pill(voicePill) },
-      { id: "jellyfin" as Screen, label: "Jellyfin", pill: pill(jellyfinPill) },
-      { id: "plex" as Screen, label: "Plex", pill: s?.settings.plex.enabled ? pill(plexPill) : null },
+      { id: "dashboard" as Screen, label: "Dashboard", icon: "dashboard" as IconName, pill: null },
+      { id: "syncplay" as Screen, label: "Syncplay", icon: "syncplay" as IconName, pill: pill(syncplayPill) },
+      { id: "voice" as Screen, label: "Voice", icon: "voice" as IconName, pill: pill(voicePill) },
+      { id: "jellyfin" as Screen, label: "Jellyfin", icon: "jellyfin" as IconName, group: "Servers", pill: pill(jellyfinPill) },
+      { id: "plex" as Screen, label: "Plex", icon: "plex" as IconName, group: "Servers", pill: s?.settings.plex.enabled ? pill(plexPill) : null },
       {
         id: "network" as Screen,
         label: "Network",
+        icon: "network" as IconName,
+        group: "Servers",
         pill: s ? (s.settings.tls.enabled ? tlsPill(s) : upnpPill(s)) : null,
       },
-      { id: "logs" as Screen, label: "Logs", pill: null },
-      { id: "about" as Screen, label: "About", pill: null },
+      { id: "logs" as Screen, label: "Logs", icon: "logs" as IconName, group: "App", pill: null },
+      { id: "about" as Screen, label: "About", icon: "about" as IconName, group: "App", pill: null },
     ];
   });
 </script>
@@ -48,9 +51,12 @@
       <div class="title">Yarmiplay<span>ServerTV</span></div>
     </div>
     <nav>
-      {#each nav as item (item.id)}
+      {#each nav as item, i (item.id)}
+        {#if item.group && item.group !== nav[i - 1]?.group}
+          <div class="group">{item.group}</div>
+        {/if}
         <button class:active={screen === item.id} onclick={() => (screen = item.id)}>
-          <span>{item.label}</span>
+          <span class="label"><Icon name={item.icon} />{item.label}</span>
           {#if item.pill && item.pill.kind}<span class="dot {item.pill.kind}" title={item.pill.text}></span>{/if}
         </button>
       {/each}
@@ -146,6 +152,20 @@
     background: var(--card-high);
     color: var(--text);
     border-color: var(--line);
+  }
+  nav .label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  nav .group {
+    margin: 10px 12px 2px;
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    opacity: 0.75;
   }
   .dot {
     width: 8px;

@@ -48,16 +48,9 @@
       { name: "Plex", key: "plex", on: snap.settings.plex.enabled },
     ].filter((f) => f.on) as { name: string; key: "syncplay" | "jellyfin" | "plex" }[],
   );
-  const upnpOn = $derived(snap.settings.syncplay.upnp || snap.settings.jellyfin.upnp || snap.settings.plex.upnp);
-
-  /** On: forward every server that's on. Off: stop forwarding all of them. */
-  function setUpnp(v: boolean) {
+  function setServiceUpnp(key: "syncplay" | "jellyfin" | "plex", v: boolean) {
     store.save((s) => {
-      if (v) {
-        for (const f of forwardable) s[f.key].upnp = true;
-      } else {
-        s.syncplay.upnp = s.jellyfin.upnp = s.plex.upnp = false;
-      }
+      s[key].upnp = v;
     });
   }
   const upd = $derived(updatePill(snap));
@@ -174,15 +167,18 @@
           <span class="pill {mappingKind[m.state]}" title={m.error ?? ""}>{mappingLabel[m.state]}</span>
         {/each}
       </div>
-      <Toggle
-        label="Forward ports with UPnP"
-        hint={forwardable.length
-          ? `Asks your router to forward ${forwardable.map((f) => f.name).join(", ")}. Network settings picks them one by one`
-          : "Switch on a server first"}
-        checked={upnpOn}
-        disabled={!upnpOn && forwardable.length === 0}
-        onchange={setUpnp}
-      />
+      {#if forwardable.length === 0}
+        <p class="muted">Switch on a server to forward its port with UPnP.</p>
+      {:else}
+        {#each forwardable as f (f.key)}
+          <Toggle
+            label={`Forward ${f.name} with UPnP`}
+            hint="Asks your router to forward this server's port"
+            checked={snap.settings[f.key].upnp}
+            onchange={(v) => setServiceUpnp(f.key, v)}
+          />
+        {/each}
+      {/if}
       {#if snap.upnp.error}<div class="notice err">{snap.upnp.error}</div>{/if}
       {#if snap.upnp.doubleNat}
         <div class="notice warn">Your router's internet address is private (double NAT), so forwarded ports may not be reachable.</div>

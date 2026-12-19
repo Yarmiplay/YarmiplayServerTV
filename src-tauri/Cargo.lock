@@ -7184,7 +7184,7 @@ dependencies = [
 
 [[package]]
 name = "yarmiplayservertv"
-version = "2.1.7"
+version = "2.2.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "axum",
@@ -7192,6 +7192,7 @@ dependencies = [
  "directories",
  "futures-util",
  "hex",
+ "hmac 0.12.1",
  "hyper",
  "hyper-util",
  "if-addrs",
