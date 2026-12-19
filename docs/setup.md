@@ -13,6 +13,7 @@ YarmiplayServerTV lets you host your own **Syncplay server** and **Jellyfin serv
   - [macOS](#macos)
   - [Linux](#linux)
 - [First run & dashboard](#first-run--dashboard)
+  - [Sidebar and per-server UPnP](#sidebar-and-per-server-upnp)
   - [System tray operation](#system-tray-operation)
   - [Web control panel in a browser](#web-control-panel-in-a-browser)
   - [Start with system](#start-with-system)
@@ -87,6 +88,12 @@ Packages are provided for 64-bit Linux distributions with a desktop environment 
 
 ## First run & dashboard
 
+### Sidebar and per-server UPnP
+
+The sidebar groups the control panel into Dashboard, Syncplay and Voice, then **Servers** (Jellyfin, Plex, Network) and **App** (Logs, About). Each item has an icon and a status dot when that service needs attention.
+
+The Dashboard has a UPnP toggle for each server that is switched on, so you can forward Syncplay, Jellyfin or Plex independently. If no server is on, the Dashboard asks you to switch one on first.
+
 ### System tray operation
 
 When launched, YarmiplayServerTV minimizes to your system tray (menu bar on macOS). Closing the control panel window leaves the servers running uninterrupted in the background.
@@ -135,6 +142,10 @@ When a friend attempts to connect using YarmiplayTV under an approved-device acc
 3. Compare the codes and click **Approve** or **Deny**.
 4. Once approved, the client saves a cryptographically signed device key unique to your server. It will remain approved across server restarts and updates until you click **Remove**.
 
+When a waiting device has joined a room, the server also posts a notice in that room: the person wants to join, and approved people already in the room can reply `yes` or `no`, or `approve <name>` / `deny <name>`. Type `pending` to list who is waiting. Only an approved device in that same room can use these commands; anyone else typing them is ordinary chat. If several people are waiting, use `approve` with the name (and IP address if two people share a name).
+
+Anyone in a room can type `version` as the whole chat message. The server replies with its YarmiplayServerTV version and the Syncplay protocol version, and does not show the command itself.
+
 ### Managed rooms & room operators
 
 Managed rooms give room operators exclusive control over play, pause, seeking, and the shared playlist—ideal for large movie watch parties:
@@ -154,6 +165,7 @@ When watching a video file that only one person in the room possesses, the **Fil
 - **Intelligent chunk caching:** Relayed video chunks are cached locally on your disk so that identical chunks are never downloaded more than once, even if five people join the room at different times.
 - **Disk limits:** You can set the maximum relay cache size on the Syncplay page (10 GB default). YarmiplayServerTV guarantees at least 2 GB of free disk space remains untouched.
 - **Automatic cleanup:** The cache is cleaned on application start and whenever files have gone unused for 24 hours. You can also click **Clear cache** at any time.
+- **Growing and live files:** When a file is still being written, including a live channel, viewers can start playing as bytes arrive. The room listing marks those files, and a request past the bytes written so far waits or returns "range not satisfiable" once the file has finished.
 
 ### Jellyfin sharing with room guests
 
@@ -187,6 +199,8 @@ YarmiplayServerTV makes running Jellyfin effortless.
 ### Automatic zero-config setup
 
 On first launch (for standalone packages), YarmiplayServerTV downloads an official, unmodified Jellyfin build with ffmpeg transcoder support from `repo.jellyfin.org`, verifies its cryptographic checksum, and starts it on port `8096` (HTTP) and `8920` (HTTPS). Microsoft Store and Linux Snap packages already have Jellyfin included.
+
+Jellyfin HTTPS stays on whenever Jellyfin is on. The Jellyfin page shows which certificate the HTTPS port is using. Leave the certificate and key file fields empty to choose automatically: your Network page Let's Encrypt certificate if you have one, otherwise a self-signed certificate for this computer. You can also point those fields at your own PEM certificate and key. If a chosen file cannot be loaded, the page shows a warning and falls back. If the HTTP or HTTPS port is already in use, the error names that port.
 
 You do not need to walk through Jellyfin's initial setup wizard. The control panel automatically configures language settings, remote access permissions, and Quick Connect support.
 
@@ -250,6 +264,8 @@ Your media files are never moved or modified without your permission. Configurat
   - Data: `~/.local/share/yarmiplayservertv`
 - **Linux (Snap):**
   - `~/snap/yarmiplayservertv/current/`
+
+Settings and the approved-device list are written crash-safe: a previous copy is kept as a `.bak` file, and a damaged file is moved aside and restored from that backup when possible. Application logs are written under the data folder as `logs/yarmiplayservertv.log`, rotating at 1 MiB with two older files kept. Secrets in those lines are redacted.
 
 Authentication tokens (DuckDNS API token, Jellyfin admin session, and Plex tokens) are saved securely in your operating system's native credential vault:
 - Windows Credential Manager

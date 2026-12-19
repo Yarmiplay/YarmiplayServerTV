@@ -48,6 +48,9 @@ fn forward_output<R: tokio::io::AsyncRead + Unpin + Send + 'static>(reader: R) {
             if line.is_empty() {
                 continue;
             }
+            if crate::jellyfin::cert::quiet_jellyfin_line(line) {
+                continue;
+            }
             if line.contains("[ERR]") || line.contains("[FTL]") {
                 error!(target: "yarmiplayservertv_lib::jellyfin::server", "{line}");
             } else if line.contains("[WRN]") {

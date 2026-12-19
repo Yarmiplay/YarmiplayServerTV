@@ -67,8 +67,9 @@ limited to invited friends" (server password). Everything else is No. The result
 >   your Syncplay server. Plex isn't included: install it yourself from plex.tv
 >
 > FRIENDS OUTSIDE YOUR HOME
-> • Optional UPnP port forwarding, off by default
-> • Optional free HTTPS: a DuckDNS name with a Let's Encrypt certificate that renews itself
+> • Optional UPnP port forwarding per server, off by default
+> • Jellyfin HTTPS with a self-signed certificate, or free Let's Encrypt HTTPS with a DuckDNS name that renews itself
+> • Approve waiting devices from room chat, and type version to see the server version
 >
 > Every server can be switched on and off from the control panel or the tray menu, and the control panel can
 > only be reached from your own computer.
@@ -90,8 +91,9 @@ limited to invited friends" (server password). Everything else is No. The result
 - The official Jellyfin server built in, ready to switch on
 - Jellyfin setup and libraries in the control panel
 - Works with your own Plex Media Server: libraries and sharing (Plex not included)
-- Optional UPnP port forwarding for friends outside your home network
-- Optional free HTTPS with DuckDNS and Let's Encrypt
+- Optional UPnP port forwarding per server for friends outside your home network
+- Jellyfin HTTPS with a self-signed certificate, or DuckDNS and Let's Encrypt
+- Approve waiting devices from room chat; type version for the server version
 - Lives in the system tray and can start with Windows
 - Control panel only reachable from your own computer
 - No accounts, no ads, no tracking; open source

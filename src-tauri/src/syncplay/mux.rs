@@ -275,6 +275,11 @@ struct Q {
     mode: Option<String>,
     order: Option<u32>,
     url: Option<String>,
+    parent: Option<String>,
+    q: Option<String>,
+    cursor: Option<String>,
+    limit: Option<String>,
+    from: Option<usize>,
 }
 
 fn reply(code: StatusCode, msg: &str) -> Response<Body> {
@@ -342,7 +347,21 @@ pub fn start_http(
         .route("/yarmiplay/ws", get(ws))
         .route("/yarmiplay/voice", get(voice_ws))
         .route("/yarmiplay/files/{id}", get(file))
+        .route("/yarmiplay/files/{id}/segments", get(file_segments))
         .route("/yarmiplay/upload/{id}", put(upload))
+        .route("/yarmiplay/libraries", get(libraries_list))
+        .route("/yarmiplay/libraries/{lib}/items", get(libraries_items))
+        .route("/yarmiplay/libraries/{lib}/search", get(libraries_search))
+        .route("/yarmiplay/libraries/{lib}/live", get(libraries_live))
+        .route("/yarmiplay/libraries/{lib}/images/{id}", get(libraries_image))
+        .route(
+            "/yarmiplay/libraries/{lib}/items/{id}/request",
+            post(libraries_request),
+        )
+        .route(
+            "/yarmiplay/libraries/{lib}/requests/{ticket}",
+            get(libraries_ticket),
+        )
         .route("/yarmiplay/mal/token", post(mal_token))
         .route("/yarmiplay/mal/api/{*path}", any(mal_api))
         .route(
@@ -1086,6 +1105,112 @@ async fn file(
         .await
 }
 
+async fn file_segments(
+    State(ctx): State<Ctx>,
+    Path(id): Path<String>,
+    Query(q): Query<Q>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    let Some(relay) = ctx.ext.relay.as_ref().filter(|r| r.enabled()) else {
+        return reply(StatusCode::NOT_FOUND, "No such growing file in your room");
+    };
+    let Some((_, room)) = ctx.session(&headers, &q) else {
+        return reply(StatusCode::UNAUTHORIZED, "Unknown session token");
+    };
+    crate::relay::http::get_segments(relay, &room, &id, q.from.unwrap_or(0))
+}
+
+fn lib_session(ctx: &Ctx, headers: &HeaderMap, q: &Q) -> Option<super::libraries::LibSession> {
+    ctx.session(headers, q)
+        .map(|(conn, room)| super::libraries::LibSession { conn, room })
+}
+
+async fn libraries_list(
+    State(ctx): State<Ctx>,
+    Query(q): Query<Q>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    super::libraries::list(&ctx.ext, lib_session(&ctx, &headers, &q)).await
+}
+
+async fn libraries_items(
+    State(ctx): State<Ctx>,
+    Path(lib): Path<String>,
+    Query(q): Query<Q>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    super::libraries::items(
+        &ctx.ext,
+        lib_session(&ctx, &headers, &q),
+        lib,
+        q.parent.clone(),
+        q.q.clone(),
+        q.cursor.clone(),
+        q.limit.as_deref(),
+    )
+    .await
+}
+
+async fn libraries_search(
+    State(ctx): State<Ctx>,
+    Path(lib): Path<String>,
+    Query(q): Query<Q>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    super::libraries::search(
+        &ctx.ext,
+        lib_session(&ctx, &headers, &q),
+        lib,
+        q.q.clone(),
+        q.parent.clone(),
+        q.cursor.clone(),
+        q.limit.as_deref(),
+    )
+    .await
+}
+
+async fn libraries_live(
+    State(ctx): State<Ctx>,
+    Path(lib): Path<String>,
+    Query(q): Query<Q>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    super::libraries::live_of(&ctx.ext, lib_session(&ctx, &headers, &q), lib).await
+}
+
+async fn libraries_image(
+    State(ctx): State<Ctx>,
+    Path((lib, id)): Path<(String, String)>,
+) -> Response<Body> {
+    super::libraries::image(&ctx.ext, lib, id).await
+}
+
+async fn libraries_request(
+    State(ctx): State<Ctx>,
+    Path((lib, id)): Path<(String, String)>,
+    Query(q): Query<Q>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response<Body> {
+    super::libraries::request(
+        &ctx.ext,
+        lib_session(&ctx, &headers, &q),
+        lib,
+        id,
+        &body,
+    )
+    .await
+}
+
+async fn libraries_ticket(
+    State(ctx): State<Ctx>,
+    Path((lib, ticket)): Path<(String, String)>,
+    Query(q): Query<Q>,
+    headers: HeaderMap,
+) -> Response<Body> {
+    super::libraries::ticket(&ctx.ext, lib_session(&ctx, &headers, &q), lib, ticket).await
+}
+
 async fn upload(
     State(ctx): State<Ctx>,
     Path(id): Path<String>,
@@ -1159,6 +1284,7 @@ async fn proxy(
     ConnectInfo(meta): ConnectInfo<ConnMeta>,
     req: Request,
 ) -> Response<Body> {
+    let _proxy = crate::watchdog::InFlight::enter(&crate::watchdog::PROXY);
     let active = |p: &Option<std::sync::Arc<crate::net::proxy::LocalProxy>>| {
         p.as_ref().filter(|p| p.target().is_some()).cloned()
     };

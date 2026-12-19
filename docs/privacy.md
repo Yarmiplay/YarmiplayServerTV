@@ -82,7 +82,8 @@ you switch it off (or use vanilla Syncplay mode). Each feature only talks to wha
 ## What stays on your device
 
 Your settings, the approved Syncplay devices, the ACME account and certificates, Jellyfin (program, database,
-cache and logs), the file relay cache and the app's log are stored only on your computer. The DuckDNS token and the Jellyfin and Plex sign-ins are kept in the
+cache and logs), the file relay cache, and the app's rotating log files (`logs/yarmiplayservertv.log` and two
+older copies) are stored only on your computer. Secrets that appear in log lines are redacted. The DuckDNS token and the Jellyfin and Plex sign-ins are kept in the
 system credential store (Windows Credential Manager, macOS Keychain or the Secret Service on Linux). Your media folders
 are read by Jellyfin and never changed or uploaded by the app. The control panel can only be reached from your
 own computer.

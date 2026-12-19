@@ -1,9 +1,17 @@
 //! User settings, stored as JSON in the OS config folder. Secrets (DuckDNS
 //! token, Jellyfin and Plex access tokens) are not here; see [`crate::secrets`].
 
-use crate::paths::write_atomic;
+use crate::paths::{load_durable, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// False after a damaged settings file could not be recovered; saves are skipped.
+static SETTINGS_PERSIST: AtomicBool = AtomicBool::new(true);
+
+pub fn settings_may_persist() -> bool {
+    SETTINGS_PERSIST.load(Ordering::SeqCst)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -224,6 +232,10 @@ pub struct JellyfinSettings {
     /// Library folders whose loose episodes are sorted into show folders
     /// as they arrive.
     pub keep_sorted: Vec<String>,
+    /// Optional PEM certificate for Jellyfin HTTPS. Empty chooses automatically.
+    pub cert_path: String,
+    /// Optional PEM private key for Jellyfin HTTPS. Empty chooses automatically.
+    pub key_path: String,
 }
 
 impl Default for JellyfinSettings {
@@ -240,6 +252,8 @@ impl Default for JellyfinSettings {
             share_with_syncplay: false,
             guest_user_id: None,
             keep_sorted: Vec::new(),
+            cert_path: String::new(),
+            key_path: String::new(),
         }
     }
 }
@@ -389,17 +403,25 @@ pub fn normalize_origin(origin: &str) -> Option<String> {
 
 impl Settings {
     pub fn load(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
-            Ok(raw) => Self::parse(&raw).unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "settings file unreadable, using defaults");
-                Self::default()
-            }),
-            Err(_) => Self::default(),
+        let loaded = load_durable(
+            path,
+            |raw| Self::parse_bytes(raw).ok(),
+            |s: &Self| serde_json::to_vec_pretty(s).map_err(|e| e.to_string()),
+        );
+        SETTINGS_PERSIST.store(loaded.allow_persist, Ordering::SeqCst);
+        if let Some(w) = loaded.warning {
+            tracing::warn!("{w}");
         }
+        loaded.value.unwrap_or_default()
     }
 
+    #[cfg(test)]
     fn parse(raw: &str) -> Result<Self, serde_json::Error> {
-        let value: serde_json::Value = serde_json::from_str(raw)?;
+        Self::parse_bytes(raw.as_bytes())
+    }
+
+    fn parse_bytes(raw: &[u8]) -> Result<Self, serde_json::Error> {
+        let value: serde_json::Value = serde_json::from_slice(raw)?;
         let has_access = value.pointer("/syncplay/access").is_some();
         let mut s: Self = serde_json::from_value(value)?;
         // Settings from before access modes: a password meant password mode.
@@ -410,6 +432,9 @@ impl Settings {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
+        if !settings_may_persist() {
+            return Err("settings were not saved because the previous file could not be recovered".into());
+        }
         let json = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         write_atomic(path, &json)
     }

@@ -23,6 +23,7 @@ use tracing::{debug, info, warn};
 
 pub struct HttpsFront {
     store: CertStore,
+    preferred: Arc<Mutex<Option<Arc<crate::tls::CertBundle>>>>,
     proxy: Arc<LocalProxy>,
     /// (port, accept loop, HTTP server).
     running: Mutex<Option<(u16, JoinHandle<()>, JoinHandle<()>)>>,
@@ -33,10 +34,16 @@ impl HttpsFront {
     pub fn new(store: CertStore) -> Self {
         Self {
             store,
+            preferred: Arc::new(Mutex::new(None)),
             proxy: Arc::new(LocalProxy::new("Jellyfin")),
             running: Mutex::new(None),
             error: Mutex::new(None),
         }
+    }
+
+    /// User or self-signed cert; `None` follows the ACME store so renewals apply.
+    pub fn set_preferred(&self, cert: Option<Arc<crate::tls::CertBundle>>) {
+        *self.preferred.lock() = cert;
     }
 
     /// Serve `https_port`, forwarding to Jellyfin on `http_port`; `None` stops.
@@ -62,6 +69,13 @@ impl HttpsFront {
         }
         let listener = match crate::syncplay::server::bind_dual_stack(https_port) {
             Ok(l) => l,
+            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+                warn!(port = https_port, error = %e, "Jellyfin HTTPS port");
+                *self.error.lock() = Some(format!(
+                    "EADDRINUSE: Jellyfin HTTPS port {https_port} is already in use. Stop the other program or pick another port."
+                ));
+                return;
+            }
             Err(e) => {
                 warn!(port = https_port, error = %e, "Jellyfin HTTPS port");
                 *self.error.lock() = Some(format!("Couldn't listen on the Jellyfin HTTPS port {https_port}: {e}"));
@@ -71,8 +85,9 @@ impl HttpsFront {
         *self.error.lock() = None;
         let local = SocketAddr::from(([0, 0, 0, 0], https_port));
         let (tx, http) = serve(self.proxy.clone(), local);
-        let store = self.store.clone();
-        let accept = tokio::spawn(accept_loop(listener, store, tx));
+        let front_store = self.store.clone();
+        let preferred = self.preferred.clone();
+        let accept = tokio::spawn(accept_loop(listener, front_store, preferred, tx));
         info!(port = https_port, "Jellyfin HTTPS listening");
         *running = Some((https_port, accept, http));
     }
@@ -117,10 +132,16 @@ fn serve(proxy: Arc<LocalProxy>, local: SocketAddr) -> (HttpSender, JoinHandle<(
     (tx, task)
 }
 
-async fn accept_loop(listener: TcpListener, store: CertStore, tx: HttpSender) {
+async fn accept_loop(
+    listener: TcpListener,
+    store: CertStore,
+    preferred: Arc<Mutex<Option<Arc<crate::tls::CertBundle>>>>,
+    tx: HttpSender,
+) {
     loop {
         let Ok((stream, peer)) = listener.accept().await else { continue };
-        let Some(bundle) = store.read().clone() else {
+        let bundle = preferred.lock().clone().or_else(|| store.read().clone());
+        let Some(bundle) = bundle else {
             // No certificate (yet): nothing to serve.
             continue;
         };

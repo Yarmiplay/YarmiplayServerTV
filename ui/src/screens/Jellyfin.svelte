@@ -19,6 +19,7 @@
   const needsLogin = $derived(running && !signedIn && !needsSetup);
 
   const ports = useDraft(() => ({ httpPort: snap.settings.jellyfin.httpPort, httpsPort: snap.settings.jellyfin.httpsPort }));
+  const certs = useDraft(() => ({ certPath: snap.settings.jellyfin.certPath, keyPath: snap.settings.jellyfin.keyPath }));
 
   // First-run setup
   let setupName = $state("YarmiplayServerTV");
@@ -245,11 +246,11 @@
       </div>
       <p class="muted note">
         {#if j.https}
-          HTTPS is on with the certificate for <code>{snap.tls.host}</code>.
+          HTTPS is on{snap.tls.host ? ` with the certificate for ${snap.tls.host}` : ""}.
         {:else if snap.settings.tls.enabled}
           HTTPS turns on once the certificate is ready.
         {:else}
-          Set up DuckDNS or your own domain on the Network page to serve Jellyfin over HTTPS.
+          Jellyfin HTTPS uses a self-signed certificate until you set up DuckDNS or your own domain on the Network page.
         {/if}
       </p>
       <div class="row">
@@ -431,6 +432,16 @@
     <div class="row buttons">
       <button class="primary" disabled={!ports.dirty} onclick={() => store.save((s) => Object.assign(s.jellyfin, ports.draft), "Ports saved")}>Save</button>
       <button disabled={!ports.dirty} onclick={() => ports.reset()}>Revert</button>
+    </div>
+    {#if j.cert}<p class="muted note">{j.cert}</p>{/if}
+    {#if j.certWarning}<div class="notice warn">{j.certWarning}</div>{/if}
+    <div class="fields">
+      <label class="field">Certificate file<input bind:value={certs.draft.certPath} placeholder="Leave empty to choose automatically" /></label>
+      <label class="field">Key file<input bind:value={certs.draft.keyPath} placeholder="Leave empty to choose automatically" /></label>
+    </div>
+    <div class="row buttons">
+      <button class="primary" disabled={!certs.dirty} onclick={() => store.save((s) => Object.assign(s.jellyfin, certs.draft), "Certificate saved")}>Save</button>
+      <button disabled={!certs.dirty} onclick={() => certs.reset()}>Revert</button>
     </div>
     <div class="upnp">
       <Toggle

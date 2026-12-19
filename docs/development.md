@@ -6,9 +6,12 @@ Architecture, build, test, CLI, protocol, CI, and release documentation for Yarm
 
 | Path | What it is |
 | --- | --- |
-| `src-tauri/src/syncplay/` | Built-in Syncplay server (protocol, rooms, TCP/STARTTLS listener), YarmiplayTV extensions (`ext.rs`), approved devices (`devices.rs`), voice chat (`voice.rs`), and the first-byte switch that serves HTTP/WebSocket on the Syncplay port (`mux.rs`) |
-| `src-tauri/src/relay/` | Priority-aware file relay (offers, chunk cache, scheduler, HTTP endpoints) |
-| `src-tauri/src/jellyfin/` | Jellyfin download & checksum verification, process supervision, `network.xml`, REST API client, episode sorting, and guest sharing |
+| `src-tauri/src/syncplay/` | Built-in Syncplay server (protocol, rooms, TCP/STARTTLS listener), YarmiplayTV extensions (`ext.rs`), approved devices (`devices.rs`), chat device approval (`admission.rs`), room event hooks (`events.rs`), generic libraries protocol (`libraries.rs`, empty on a stock server), poster cache (`images.rs`), voice chat (`voice.rs`), and the first-byte switch that serves HTTP/WebSocket on the Syncplay port (`mux.rs`) |
+| `src-tauri/src/relay/` | Priority-aware file relay (offers, chunk cache, scheduler, HTTP endpoints) and growing/live local files (`growing.rs`) |
+| `src-tauri/src/jellyfin/` | Jellyfin download & checksum verification, process supervision, HTTPS certificate choice (`cert.rs`), `network.xml`, REST API client, episode sorting, and guest sharing |
+| `src-tauri/src/paths.rs` | Absolute data/config paths, crash-safe durable writes, and recovery from `.bak` / leftover temp files |
+| `src-tauri/src/logs.rs` | In-memory Logs screen buffer plus rotating redacted log files under `logs/` |
+| `src-tauri/src/watchdog.rs` | Runtime heartbeat and stall logging |
 | `src-tauri/src/plex/` | Local Plex Media Server detection & API, `plex.tv` account linking and friend invites, and sharing with Syncplay users |
 | `src-tauri/src/net/` | UPnP port mapping, DuckDNS and ACME (DNS-01 / HTTP-01), IP detection, and the reverse proxy serving Jellyfin on the Syncplay port |
 | `src-tauri/src/orchestrator.rs` | Keeps every service reconciled with saved settings |

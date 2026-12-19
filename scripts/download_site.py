@@ -177,6 +177,8 @@ ICONS = {
     "verified_user": '<path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/>',
     "download": '<path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/>',
     "tv": '<path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"/>',
+    "sensors": '<path d="M7.76 16.24C6.67 15.16 6 13.66 6 12s.67-3.16 1.76-4.24l1.42 1.42C8.45 9.9 8 10.9 8 12s.45 2.1 1.17 2.83l-1.41 1.41zm8.48 0C17.33 15.16 18 13.66 18 12s-.67-3.16-1.76-4.24l-1.42 1.42C15.55 9.9 16 10.9 16 12s-.45 2.1-1.17 2.83l1.41 1.41zM12 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm8 2c0 2.21-.9 4.21-2.35 5.65l1.42 1.42C20.88 17.26 22 14.76 22 12s-1.12-5.26-2.93-7.07l-1.42 1.42C19.1 7.79 20 9.79 20 12zM6.35 6.35 4.93 4.93C3.12 6.74 2 9.24 2 12s1.12 5.26 2.93 7.07l1.42-1.42C4.9 16.21 4 14.21 4 12s.9-4.21 2.35-5.65z"/>',
+    "history": '<path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/>',
 }
 
 
@@ -201,10 +203,17 @@ def features():
         ("swap_horiz", "File relay",
          "When one person has the file, everyone in the room can play it, streamed through your server."),
         ("lock", "Reachable from anywhere",
-         "Optional port forwarding, and free HTTPS with a DuckDNS name and a Let's Encrypt certificate that "
-         "renews itself."),
+         "Optional port forwarding for each server, Jellyfin HTTPS with a self-signed certificate when you have "
+         "no domain yet, and free Let's Encrypt HTTPS with a DuckDNS name that renews itself."),
         ("verified_user", "Your rules",
-         "Admit only the devices you approve, and the control panel only opens on your own computer."),
+         "Admit only the devices you approve, including from room chat, and the control panel only opens on "
+         "your own computer."),
+        ("sensors", "Live and growing files",
+         "The file relay can play media that is still being written, including live channels, so a room can "
+         "watch as the file grows."),
+        ("history", "Steady on your computer",
+         "Settings and approved devices are saved crash-safe, logs rotate on disk with secrets redacted, and a "
+         "watchdog notes if the server runtime stalls."),
     )
 
 

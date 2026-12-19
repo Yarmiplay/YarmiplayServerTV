@@ -17,6 +17,7 @@ pub mod syncplay;
 pub mod tls;
 pub mod tray;
 pub mod updates;
+pub mod watchdog;
 pub mod web;
 
 use orchestrator::App;
@@ -82,6 +83,19 @@ pub fn run() {
         .expect("tokio runtime");
     tauri::async_runtime::set(runtime.handle().clone());
     let _guard = runtime.enter();
+    watchdog::start();
+
+    let paths = paths::AppPaths::resolve();
+    if let Err(e) = paths::ensure_writable(&paths.data) {
+        tracing::error!(error = %e, "data folder is not usable");
+    }
+    if let Err(e) = paths::ensure_writable(&paths.config) {
+        tracing::error!(error = %e, "config folder is not usable");
+    }
+    if let Err(e) = std::env::set_current_dir(&paths.data) {
+        tracing::error!(error = %e, "could not set the working directory to the data folder");
+    }
+    logs::open_files(&paths.logs_dir());
 
     let minimized = autostart::launched_at_login();
 
@@ -104,7 +118,7 @@ pub fn run() {
                 let wake = wake.clone();
                 Arc::new(move || wake.notify_one())
             };
-            let state = App::new(paths::AppPaths::resolve(), notify);
+            let state = App::new(paths, notify);
             match config::voice_override(
                 std::env::args().skip(1),
                 std::env::var("YARMIPLAYSERVERTV_VOICE").ok().as_deref(),

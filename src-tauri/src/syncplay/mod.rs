@@ -1,8 +1,12 @@
 //! Native Syncplay 1.7-compatible server, plus the YarmiplayTV extensions.
 
+pub mod admission;
 pub mod devices;
 pub mod discovery;
+pub mod events;
 pub mod ext;
+pub mod images;
+pub mod libraries;
 pub mod managed;
 pub mod mux;
 pub mod protocol;

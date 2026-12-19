@@ -52,7 +52,7 @@ YarmiplayServerTV utilizes the following ports:
 | :--- | :--- | :--- | :--- |
 | **Syncplay** | `8999` | TCP | Syncplay rooms, chat, file relay, Jellyfin proxy, and voice chat. Voice uses this same port. There is no extra voice port to open. |
 | **Jellyfin HTTP** | `8096` | TCP | Jellyfin local web interface and media streaming |
-| **Jellyfin HTTPS** | `8920` | TCP | Secure Jellyfin streaming with full certificate chain |
+| **Jellyfin HTTPS** | `8920` | TCP | Jellyfin streaming over HTTPS. Uses your Let's Encrypt certificate when you have a domain, otherwise a self-signed certificate, or PEM files you choose on the Jellyfin page |
 | **Plex** | `32400` | TCP | Plex Media Server remote access |
 | **ACME HTTP-01** | `80` | TCP | Let's Encrypt validation (custom domains only) |
 
@@ -62,9 +62,8 @@ YarmiplayServerTV utilizes the following ports:
 
 Universal Plug and Play (UPnP) allows YarmiplayServerTV to request port forwarding rules directly from your router without manual configuration:
 
-1. Open the YarmiplayServerTV control panel and navigate to the **Network** page.
-2. Look for the **UPnP** toggles under each server (Syncplay, Jellyfin, Plex).
-3. Switch **UPnP** on. The app will communicate with your router and display a confirmation with your public IP address.
+1. Open the YarmiplayServerTV control panel. The **Dashboard** has a UPnP toggle for each server that is on; the **Network** page has the same per-server switches.
+2. Switch **UPnP** on for the servers you want to reach from outside. The app will communicate with your router and display a confirmation with your public IP address.
 
 YarmiplayServerTV monitors active mappings every 10 minutes to verify they remain open. When you close the app or switch UPnP off, the app automatically tells your router to remove the forwarded rules.
 

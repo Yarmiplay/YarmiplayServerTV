@@ -10,6 +10,7 @@
 //! The YarmiplayTV extensions ([`super::ext`]) only exist for clients that ask
 //! for them; everyone else sees the official server.
 
+use super::events::RoomEvent;
 use super::ext::{self, Effect, ExtSession, JellyfinShare, PlexShare, TlsInfo};
 use super::managed;
 use super::protocol::{
@@ -25,6 +26,26 @@ use std::sync::Arc;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub type ConnId = u64;
+
+/// Chat the admission hook inspects.
+#[derive(Debug, Clone)]
+pub struct AdmissionLook {
+    pub message: String,
+    pub username: String,
+    pub device: Option<String>,
+    pub room: String,
+}
+
+/// Server replies: `here` goes to the sender's room; `all_rooms` is unused
+/// (kept so downstream hooks can stay source-compatible).
+#[derive(Debug, Clone, Default)]
+pub struct AdmissionReply {
+    pub here: Vec<String>,
+    pub all_rooms: Vec<String>,
+}
+
+pub type AdmissionHook =
+    Arc<dyn Fn(&AdmissionLook) -> Option<AdmissionReply> + Send + Sync>;
 
 #[derive(Debug)]
 pub enum Out {
@@ -294,6 +315,10 @@ pub struct ServerState {
     /// Server "Voice chat" switch. On until the host turns it off.
     voice_enabled: bool,
     voice: Option<Arc<VoiceHub>>,
+    admission: Option<AdmissionHook>,
+    record_events: bool,
+    events: Vec<RoomEvent>,
+    libraries: bool,
 }
 
 impl ServerState {
@@ -310,6 +335,10 @@ impl ServerState {
             effects: Vec::new(),
             voice_enabled: true,
             voice: None,
+            admission: None,
+            record_events: false,
+            events: Vec::new(),
+            libraries: false,
         };
         s.set_options(opts);
         s
@@ -700,6 +729,10 @@ impl ServerState {
         std::mem::take(&mut self.effects)
     }
 
+    pub fn max_chat_len(&self) -> usize {
+        self.opts.max_chat_message_length
+    }
+
     fn capabilities(&self) -> Value {
         let on = !self.opts.vanilla_mode;
         json!({
@@ -713,7 +746,130 @@ impl ServerState {
             "mal": on,
             "subtitles": on,
             "voice": self.voice_offered(),
+            "growingFiles": on && self.opts.file_relay,
         })
+    }
+
+    pub fn set_libraries(&mut self, on: bool) {
+        self.libraries = on && !self.opts.vanilla_mode;
+    }
+
+    pub fn set_admission_hook(&mut self, hook: Option<AdmissionHook>) {
+        self.admission = hook;
+    }
+
+    pub fn set_record_events(&mut self, on: bool) {
+        self.record_events = on;
+        if !on {
+            self.events.clear();
+        }
+    }
+
+    pub fn take_events(&mut self) -> Vec<RoomEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    fn push_event(&mut self, event: RoomEvent) {
+        if self.record_events {
+            self.events.push(event);
+        }
+    }
+
+    /// Post `text` to `room` as `speaker`, one chat message per line.
+    pub fn inject_chat(&mut self, room: &str, speaker: &str, text: &str) -> bool {
+        let Some(r) = self.rooms.get(room) else {
+            return false;
+        };
+        let members = r.members.clone();
+        if members.is_empty() {
+            return false;
+        }
+        for line in text.lines() {
+            let message = truncate(line, self.opts.max_chat_message_length);
+            if message.is_empty() {
+                continue;
+            }
+            let msg = json!({ "Chat": { "message": message, "username": speaker } });
+            self.send_to(&members, &msg);
+        }
+        true
+    }
+
+    pub fn room_playlist(&self, room: &str) -> Option<(Vec<String>, Option<usize>)> {
+        let r = self.rooms.get(room)?;
+        let files = r
+            .playlist
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect();
+        let index = r.playlist_index.as_u64().map(|i| i as usize);
+        Some((files, index))
+    }
+
+    pub fn room_playlist_files(&self, room: &str) -> Vec<String> {
+        self.room_playlist(room).map(|(f, _)| f).unwrap_or_default()
+    }
+
+    pub fn all_playlist_names(&self) -> std::collections::HashSet<(String, String)> {
+        let mut out = std::collections::HashSet::new();
+        for (room, r) in &self.rooms {
+            for f in &r.playlist {
+                if let Some(name) = f.as_str() {
+                    out.insert((room.clone(), name.to_string()));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn room_paused(&self, room: &str) -> Option<bool> {
+        self.rooms.get(room).map(|r| r.paused)
+    }
+
+    pub fn member(&self, conn: ConnId) -> Option<super::events::Member> {
+        let w = self.watchers.get(&conn)?;
+        Some(super::events::Member {
+            conn,
+            user: w.name.clone(),
+            room: w.room.clone(),
+            device: w.device.clone(),
+            can_control: self.can_control(conn),
+        })
+    }
+
+    pub fn members_in(&self, room: &str) -> Vec<super::events::Member> {
+        self.rooms
+            .get(room)
+            .map(|r| r.members.iter().filter_map(|id| self.member(*id)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn all_members(&self) -> Vec<super::events::Member> {
+        let mut ids: Vec<ConnId> = self.watchers.keys().copied().collect();
+        ids.sort_unstable();
+        ids.into_iter().filter_map(|id| self.member(id)).collect()
+    }
+
+    pub fn control_set_playlist(
+        &mut self,
+        room: &str,
+        files: Vec<String>,
+        index: Option<usize>,
+    ) -> bool {
+        let Some(r) = self.rooms.get_mut(room) else {
+            return false;
+        };
+        r.playlist = files.iter().map(|f| json!(f)).collect();
+        r.playlist_index = index.map(|i| json!(i)).unwrap_or(Value::Null);
+        r.set_by = Some(super::events::SERVER_SPEAKER.to_string());
+        let members = r.members.clone();
+        let playlist = r.playlist.clone();
+        let playlist_index = r.playlist_index.clone();
+        let msg = json!({ "Set": { "playlistChange": { "user": super::events::SERVER_SPEAKER, "files": playlist } } });
+        self.send_to(&members, &msg);
+        let msg = json!({ "Set": { "playlistIndex": { "user": super::events::SERVER_SPEAKER, "index": playlist_index } } });
+        self.send_to(&members, &msg);
+        true
     }
 
     /// `room`'s shared settings as sent to clients.
@@ -898,6 +1054,9 @@ impl ServerState {
                 "device": if device { "approved" } else { "none" },
             });
             y["voice"] = self.voice_advertisement();
+            if self.libraries && !self.opts.vanilla_mode {
+                y["libraries"] = json!(1);
+            }
             f["yarmiplay"] = y;
         }
         f
@@ -1145,9 +1304,19 @@ impl ServerState {
             }
             self.effects.push(Effect::Joined {
                 conn: id,
-                room: room_name,
+                room: room_name.clone(),
             });
         }
+        let (user, device) = {
+            let w = &self.watchers[&id];
+            (w.name.clone(), w.device.clone())
+        };
+        self.push_event(RoomEvent::Joined {
+            conn: id,
+            room: room_name,
+            user,
+            device,
+        });
     }
 
     /// Room position, re-anchored on the furthest-behind watcher at most once per second.
@@ -1442,6 +1611,16 @@ impl ServerState {
             }
             let msg = json!({ "Set": { "playlistChange": { "user": name, "files": files } } });
             self.send_to(&self.room_members(id), &msg);
+            let names: Vec<String> = files
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            self.push_event(RoomEvent::Playlist {
+                conn: id,
+                room: room_name,
+                user: name,
+                files: names,
+            });
         } else if let Some(room) = self.rooms.get(&room_name) {
             let w = &self.watchers[&id];
             w.send_set(json!({ "playlistChange": { "user": room_name, "files": room.playlist } }));
@@ -1476,6 +1655,12 @@ impl ServerState {
         }
         let msg = json!({ "Set": { "playlistIndex": { "user": name, "index": index } } });
         self.send_to(&self.room_members(id), &msg);
+        self.push_event(RoomEvent::PlaylistIndex {
+            conn: id,
+            room: room_name,
+            user: name,
+            index: index.as_u64().map(|i| i as usize),
+        });
     }
 
     fn handle_chat(&mut self, id: ConnId, value: &Value) {
@@ -1484,8 +1669,39 @@ impl ServerState {
         }
         let Some(text) = value.as_str() else { return };
         let message = truncate(text, self.opts.max_chat_message_length);
-        let msg = json!({ "Chat": { "message": message, "username": self.watchers[&id].name } });
+        let (username, room, device) = {
+            let w = &self.watchers[&id];
+            (w.name.clone(), w.room.clone(), w.device.clone())
+        };
+        if let Some(hook) = self.admission.clone() {
+            let look = AdmissionLook {
+                message: message.clone(),
+                username: username.clone(),
+                device,
+                room: room.clone(),
+            };
+            if let Some(reply) = hook(&look) {
+                for line in reply.here {
+                    self.inject_chat(&room, super::events::SERVER_SPEAKER, &line);
+                }
+                return;
+            }
+        } else if super::admission::is_version_command(&message) {
+            self.inject_chat(
+                &room,
+                super::events::SERVER_SPEAKER,
+                &super::admission::version_reply(),
+            );
+            return;
+        }
+        let msg = json!({ "Chat": { "message": message, "username": username } });
         self.send_to(&self.room_members(id), &msg);
+        self.push_event(RoomEvent::Chat {
+            conn: id,
+            room,
+            user: username,
+            message,
+        });
     }
 
     fn send_list(&self, id: ConnId) {
@@ -1758,6 +1974,7 @@ impl ServerState {
         self.send_to(&others, &msg);
         self.detach(id);
         if let Some(w) = self.watchers.remove(&id) {
+            self.push_event(RoomEvent::Left { conn: id });
             if w.ext.is_some() {
                 self.effects.push(Effect::Left { conn: id });
             }
