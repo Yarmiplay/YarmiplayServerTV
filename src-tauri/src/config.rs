@@ -138,8 +138,10 @@ pub struct SyncplaySettings {
     pub vanilla_mode: bool,
     /// Let YarmiplayTV clients stream each other's files through this server.
     pub file_relay: bool,
+    /// How room voice is offered. Built-in yv1 is the default.
+    pub voice_provider: VoiceProvider,
     /// Optional Discord Application ID for room voice chat lobbies.
-    /// Empty (the default) uses the built-in yv1 voice relay on the Syncplay port.
+    /// Used only when `voice_provider` is Discord Application Lobbies and this is non-empty.
     pub discord_app_id: String,
     /// Relay voice between people in a Syncplay room, on the Syncplay port
     /// itself (no extra port). On by default; off in vanilla mode.
@@ -196,6 +198,7 @@ impl Default for SyncplaySettings {
             upnp: false,
             vanilla_mode: false,
             file_relay: true,
+            voice_provider: VoiceProvider::Yv1,
             discord_app_id: String::new(),
             voice: true,
             voice_max_participants: crate::syncplay::voice::MAX_SEATS as u32,
@@ -366,6 +369,17 @@ impl Default for TlsSettings {
     }
 }
 
+/// How the Voice page offers room voice to YarmiplayTV clients.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum VoiceProvider {
+    /// Built-in yv1 relay on the Syncplay port. Default. No Discord Application ID.
+    #[default]
+    Yv1,
+    /// Optional Discord Application Lobbies. Requires the host's own Application ID.
+    DiscordLobby,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum TlsProvider {
@@ -522,8 +536,8 @@ YarmiplayServerTV
 Voice chat is relayed on the Syncplay port (default 8999). There is no extra
 voice port to open. The Voice page in the app sets the same switch, plus the
 seats, bitrate, packet size, speaking-update limit, FEC, DTX, logging, and
-an optional Discord Application ID. Leave that ID blank to use the built-in
-voice relay.
+the voice provider. Built-in yv1 is the default. Discord Application Lobbies
+are optional and need the host's own Discord Application ID.
 
   --voice       Turn voice chat on and save that setting
   --no-voice    Turn voice chat off and save that setting. Clients are told
@@ -598,6 +612,7 @@ mod tests {
         assert!(!s.syncplay.upnp);
         assert!(!s.jellyfin.upnp);
         assert!(!s.syncplay.enabled && !s.jellyfin.enabled && !s.tls.enabled);
+        assert_eq!(s.syncplay.voice_provider, VoiceProvider::Yv1);
         assert!(s.syncplay.discord_app_id.is_empty());
     }
 
@@ -612,6 +627,7 @@ mod tests {
         assert_eq!(s.updates.interval_minutes, 30);
         assert!(s.syncplay.file_relay && !s.syncplay.vanilla_mode);
         assert!(s.syncplay.voice);
+        assert_eq!(s.syncplay.voice_provider, VoiceProvider::Yv1);
         assert!(s.syncplay.discord_app_id.is_empty());
         assert!(s.syncplay.auto_approve_password);
         assert_eq!(s.syncplay.relay_cache_gb, 10);
@@ -758,6 +774,7 @@ mod tests {
     fn voice_limits_default_and_reject_values_outside_the_page() {
         let s = Settings::parse(r#"{"syncplay":{"port":8999}}"#).unwrap();
         assert!(s.syncplay.voice);
+        assert_eq!(s.syncplay.voice_provider, VoiceProvider::Yv1);
         assert!(s.syncplay.discord_app_id.is_empty());
         assert_eq!(s.syncplay.voice_max_participants, 8);
         assert_eq!(s.syncplay.voice_max_bitrate, 32_000);

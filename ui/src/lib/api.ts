@@ -95,9 +95,11 @@ export interface SyncplaySettings {
   /** Exactly like the official server: no YarmiplayTV extensions, relay or Jellyfin sharing. */
   vanillaMode: boolean;
   fileRelay: boolean;
+  /** Built-in yv1 relay (default) or optional Discord Application Lobbies. */
+  voiceProvider: VoiceProvider;
   /**
    * Optional Discord Application ID for room voice chat lobbies.
-   * Empty uses the built-in yv1 voice relay on the Syncplay port.
+   * Used only when voiceProvider is discordLobby.
    */
   discordAppId: string;
   /** Relay voice in Syncplay rooms on the Syncplay port (no extra port). On by default, off in vanilla mode. */
@@ -166,6 +168,9 @@ export interface PlexSettings {
   invited: PlexInvite[];
   savedCustomConnections: string | null;
 }
+
+/** Built-in yv1 relay on the Syncplay port, or optional Discord Application Lobbies. */
+export type VoiceProvider = "yv1" | "discordLobby";
 
 /** Where the certificate's name comes from: a DuckDNS name, or a domain of your own (validated on port 80). */
 export type TlsProvider = "duckDns" | "domain";

@@ -15,6 +15,7 @@
       upnp,
       vanillaMode,
       fileRelay,
+      voiceProvider,
       discordAppId,
       voice,
       voiceMaxParticipants,
@@ -28,6 +29,7 @@
       webOrigins,
       ...rest
     } = snap.settings.syncplay;
+    void voiceProvider;
     void discordAppId;
     void voice;
     void voiceMaxParticipants;

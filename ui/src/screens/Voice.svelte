@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snapshot } from "../lib/api";
+  import type { Snapshot, VoiceProvider } from "../lib/api";
   import { store } from "../lib/store.svelte";
   import { useDraft } from "../lib/draft.svelte";
   import { voicePill } from "../lib/status";
@@ -12,6 +12,8 @@
     voiceMaxBitrate: snap.settings.syncplay.voiceMaxBitrate,
     voiceMaxPacketBytes: snap.settings.syncplay.voiceMaxPacketBytes,
     voiceActivityPerSec: snap.settings.syncplay.voiceActivityPerSec,
+  }));
+  const discord = useDraft(() => ({
     discordAppId: snap.settings.syncplay.discordAppId,
   }));
 
@@ -19,15 +21,29 @@
   const vanilla = $derived(snap.settings.syncplay.vanillaMode);
   const port = $derived(snap.settings.syncplay.port);
   const live = $derived(snap.voice);
+  const provider = $derived(snap.settings.syncplay.voiceProvider);
+  const discordSelected = $derived(provider === "discordLobby");
   const discordAppId = $derived(snap.settings.syncplay.discordAppId.trim());
-  const discordLobbies = $derived(discordAppId.length > 0);
+  const discordActive = $derived(discordSelected && discordAppId.length > 0);
   const OFF_IN_VANILLA = "Off while vanilla Syncplay mode is on. Turn that off on the Syncplay page.";
 
   function saveLimits() {
+    store.save((s) => Object.assign(s.syncplay, limits.draft), "Voice limits saved. They take effect immediately.");
+  }
+
+  function setProvider(next: VoiceProvider) {
+    store.save(
+      (s) => (s.syncplay.voiceProvider = next),
+      next === "discordLobby"
+        ? "Discord Application Lobbies selected. Enter your own Discord Application ID to advertise them."
+        : "Built-in relay (yv1) selected. Voice uses the Syncplay port with no Discord Application ID.",
+    );
+  }
+
+  function saveDiscordAppId() {
     store.save((s) => {
-      Object.assign(s.syncplay, limits.draft);
-      s.syncplay.discordAppId = limits.draft.discordAppId.trim();
-    }, "Voice limits saved. They take effect immediately.");
+      s.syncplay.discordAppId = discord.draft.discordAppId.trim();
+    }, "Discord Application ID saved. Clients are told immediately.");
   }
 </script>
 
@@ -62,9 +78,9 @@
       </li>
       <li>
         <span>Provider</span>
-        <strong>{discordLobbies ? "Discord Application Lobbies" : "Built-in voice relay"}</strong>
+        <strong>{discordActive ? "Discord Application Lobbies" : "Built-in relay (yv1)"}</strong>
       </li>
-      {#if discordLobbies}
+      {#if discordActive}
         <li>
           <span>Application ID</span>
           <strong class="selectable">{discordAppId}</strong>
@@ -82,6 +98,12 @@
     {#if vanilla}
       <p class="notice warn">Vanilla Syncplay mode is on, so voice is off even if the switch below is saved on.</p>
     {/if}
+    {#if discordSelected && !discordActive}
+      <p class="notice warn">
+        Discord Application Lobbies is selected, but no Application ID is saved. Voice stays on the built-in yv1 relay
+        until you enter your own Discord Application ID.
+      </p>
+    {/if}
     {#if live.rooms.length === 0}
       <p class="muted">No one is in voice.</p>
     {:else}
@@ -93,6 +115,62 @@
           </li>
         {/each}
       </ul>
+    {/if}
+  </section>
+
+  <section class="card">
+    <h2>Voice provider</h2>
+    <p class="sub">Built-in relay is the default. Discord Application Lobbies are optional.</p>
+    <div class="providers">
+      <label class="choice" class:active={!discordSelected}>
+        <input
+          type="radio"
+          name="voice-provider"
+          value="yv1"
+          checked={!discordSelected}
+          disabled={vanilla}
+          onchange={() => setProvider("yv1")}
+        />
+        <span>
+          <strong>Built-in relay (yv1)</strong>
+          <span class="hint">
+            Default. Uses this server's own Syncplay-port relay. No Discord dependency and no Discord Application ID
+            needed.
+          </span>
+        </span>
+      </label>
+      <label class="choice" class:active={discordSelected}>
+        <input
+          type="radio"
+          name="voice-provider"
+          value="discordLobby"
+          checked={discordSelected}
+          disabled={vanilla}
+          onchange={() => setProvider("discordLobby")}
+        />
+        <span>
+          <strong>Discord Application Lobbies</strong>
+          <span class="hint">
+            Optional. Hosts who want Discord lobbies can enter their own Discord Developer Application ID.
+          </span>
+        </span>
+      </label>
+    </div>
+    {#if discordSelected}
+      <label class="field discord-id">
+        Discord Application ID
+        <input
+          type="text"
+          bind:value={discord.draft.discordAppId}
+          placeholder="Your Discord Developer Application ID"
+          disabled={vanilla}
+        />
+        <span class="hint">Empty by default. Enter your own Discord Developer Application ID. Nothing is prefilled.</span>
+      </label>
+      <div class="row buttons">
+        <button class="primary" disabled={!discord.dirty || vanilla} onclick={saveDiscordAppId}>Save Application ID</button>
+        <button disabled={!discord.dirty} onclick={() => discord.reset()}>Revert</button>
+      </div>
     {/if}
   </section>
 
@@ -140,14 +218,6 @@
     <p class="sub">Saved limits apply to the running relay immediately. No restart.</p>
     <div class="fields">
       <label class="field">
-        Discord Application ID (optional)
-        <input type="text" bind:value={limits.draft.discordAppId} placeholder="Leave blank to use the built-in voice relay" />
-        <span class="hint">
-          Optional. Leave this blank to use the built-in voice relay on the Syncplay port. Hosts who want Discord
-          lobbies can enter their own Discord Application ID.
-        </span>
-      </label>
-      <label class="field">
         Seats per room
         <input type="number" min="1" max="32" bind:value={limits.draft.voiceMaxParticipants} />
         <span class="hint">1–32. A room that is already over the new cap keeps its current people; the next join is refused.</span>
@@ -176,14 +246,28 @@
 
   <section class="card">
     <h2>Fixed by the protocol</h2>
-    <p class="sub">These are not settings. Version 1 of the voice protocol requires them.</p>
-    <ul class="status">
-      <li><span>Codec</span><strong>Opus</strong></li>
-      <li><span>Clock</span><strong>48000 Hz</strong></li>
-      <li><span>Channels</span><strong>1 (mono)</strong></li>
-      <li><span>Frame</span><strong>20 ms</strong></li>
-      <li><span>Transport</span><strong>yv1 on the Syncplay connection</strong></li>
-    </ul>
+    {#if discordActive}
+      <p class="sub">These are not settings. Discord Application Lobbies are advertised with the built-in yv1 relay.</p>
+      <ul class="status">
+        <li><span>Service</span><strong>Discord Application Lobbies</strong></li>
+        <li><span>Application ID</span><strong class="selectable">{discordAppId}</strong></li>
+        <li><span>Codec</span><strong>Opus</strong></li>
+        <li><span>Clock</span><strong>48000 Hz</strong></li>
+        <li><span>Channels</span><strong>1 (mono)</strong></li>
+        <li><span>Frame</span><strong>20 ms</strong></li>
+        <li><span>Transport</span><strong>yv1 on the Syncplay connection</strong></li>
+      </ul>
+    {:else}
+      <p class="sub">These are not settings. Version 1 of the voice protocol requires them.</p>
+      <ul class="status">
+        <li><span>Service</span><strong>Built-in relay (yv1)</strong></li>
+        <li><span>Codec</span><strong>Opus</strong></li>
+        <li><span>Clock</span><strong>48000 Hz</strong></li>
+        <li><span>Channels</span><strong>1 (mono)</strong></li>
+        <li><span>Frame</span><strong>20 ms</strong></li>
+        <li><span>Transport</span><strong>yv1 on the Syncplay connection</strong></li>
+      </ul>
+    {/if}
   </section>
 </div>
 
@@ -215,6 +299,35 @@
     margin-top: 10px;
   }
   .buttons {
+    margin-top: 14px;
+  }
+  .providers {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .choice {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--bg);
+    cursor: pointer;
+  }
+  .choice.active {
+    border-color: var(--accent);
+  }
+  .choice span {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .choice input {
+    margin-top: 3px;
+  }
+  .discord-id {
     margin-top: 14px;
   }
 </style>

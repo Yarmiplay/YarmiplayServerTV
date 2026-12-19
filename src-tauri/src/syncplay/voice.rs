@@ -56,6 +56,8 @@ pub struct VoicePolicy {
     pub diagnostics: bool,
     pub fec: bool,
     pub dtx: bool,
+    /// True when the host selected Discord Application Lobbies.
+    pub discord_lobby: bool,
     pub discord_app_id: String,
 }
 
@@ -69,6 +71,7 @@ impl Default for VoicePolicy {
             diagnostics: true,
             fec: true,
             dtx: true,
+            discord_lobby: false,
             discord_app_id: String::new(),
         }
     }
@@ -96,13 +99,23 @@ impl VoicePolicy {
         self.discord_app_id.trim()
     }
 
-    fn advertised(&self) -> (usize, u32, bool, bool, &str) {
+    /// Discord lobby fields are advertised only in Discord mode with a non-empty ID.
+    pub fn discord_lobby_app_id(&self) -> &str {
+        if self.discord_lobby {
+            self.discord_app_id()
+        } else {
+            ""
+        }
+    }
+
+    fn advertised(&self) -> (usize, u32, bool, bool, bool, &str) {
         (
             self.max_participants,
             self.max_bitrate,
             self.fec,
             self.dtx,
-            self.discord_app_id(),
+            self.discord_lobby,
+            self.discord_lobby_app_id(),
         )
     }
 }
@@ -260,7 +273,7 @@ impl VoiceHub {
             "wsPath": WS_PATH,
             "maxParticipants": policy.max_participants,
         });
-        let app_id = policy.discord_app_id();
+        let app_id = policy.discord_lobby_app_id();
         if !app_id.is_empty() {
             voice["provider"] = json!("discord-lobby");
             voice["appId"] = json!(app_id);
@@ -323,7 +336,7 @@ impl VoiceHub {
         }
         let key: [u8; 32] = rng.gen();
         g.by_token.insert(token, conn);
-        let app_id = g.policy.discord_app_id().to_string();
+        let app_id = g.policy.discord_lobby_app_id().to_string();
         let lobby = if app_id.is_empty() {
             DiscordLobby {
                 lobby_id: String::new(),
@@ -1241,6 +1254,7 @@ mod tests {
             diagnostics: false,
             fec: false,
             dtx: false,
+            discord_lobby: false,
             discord_app_id: String::new(),
         }));
         let described = hub.descriptor();
@@ -1273,6 +1287,7 @@ mod tests {
             diagnostics: true,
             fec: false,
             dtx: false,
+            discord_lobby: false,
             discord_app_id: String::new(),
         }));
     }
@@ -1300,7 +1315,18 @@ mod tests {
         assert!(native.lobby_id.is_empty());
         assert!(native.lobby_secret.is_empty());
 
+        // A saved ID is ignored while the built-in relay is selected.
+        assert!(!hub.set_policy(VoicePolicy {
+            discord_lobby: false,
+            discord_app_id: TEST_DISCORD_APP_ID.into(),
+            ..VoicePolicy::default()
+        }));
+        let described = hub.descriptor();
+        assert!(described.get("provider").is_none());
+        assert!(described.get("appId").is_none());
+
         assert!(hub.set_policy(VoicePolicy {
+            discord_lobby: true,
             discord_app_id: format!("  {TEST_DISCORD_APP_ID}  "),
             ..VoicePolicy::default()
         }));
@@ -1318,6 +1344,7 @@ mod tests {
         assert!(!discord_msg["lobbySecret"].as_str().unwrap_or("").is_empty());
 
         assert!(hub.set_policy(VoicePolicy {
+            discord_lobby: true,
             discord_app_id: "   ".into(),
             ..VoicePolicy::default()
         }));
@@ -1330,6 +1357,27 @@ mod tests {
         assert!(cleared_msg.get("appId").is_none());
         assert!(cleared_msg.get("lobbyId").is_none());
         assert!(cleared_msg.get("lobbySecret").is_none());
+
+        assert!(hub.set_policy(VoicePolicy {
+            discord_lobby: true,
+            discord_app_id: TEST_DISCORD_APP_ID.into(),
+            ..VoicePolicy::default()
+        }));
+        assert!(hub.set_policy(VoicePolicy {
+            discord_lobby: false,
+            discord_app_id: TEST_DISCORD_APP_ID.into(),
+            ..VoicePolicy::default()
+        }));
+        let described = hub.descriptor();
+        assert_eq!(described["transport"], "yv1");
+        assert!(described.get("provider").is_none());
+        assert!(described.get("appId").is_none());
+        let back = joined(&hub, 4, "back", "dana");
+        let back_msg = back.joined_message();
+        assert!(back_msg.get("provider").is_none());
+        assert!(back_msg.get("appId").is_none());
+        assert!(back_msg.get("lobbyId").is_none());
+        assert!(back_msg.get("lobbySecret").is_none());
     }
 
     #[test]
