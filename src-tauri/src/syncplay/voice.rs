@@ -45,7 +45,6 @@ pub const BITRATE_MIN: u32 = 6_000;
 pub const BITRATE_MAX: u32 = 128_000;
 pub const ACTIVITY_MIN: u32 = 1;
 pub const ACTIVITY_MAX: u32 = 30;
-pub const DEFAULT_DISCORD_APP_ID: &str = "1210325027023753307";
 
 /// Limits the Voice page can change. The relay reads them on every join and frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +69,7 @@ impl Default for VoicePolicy {
             diagnostics: true,
             fec: true,
             dtx: true,
-            discord_app_id: DEFAULT_DISCORD_APP_ID.to_string(),
+            discord_app_id: String::new(),
         }
     }
 }
@@ -87,8 +86,14 @@ impl VoicePolicy {
             activity_per_sec: self
                 .activity_per_sec
                 .clamp(ACTIVITY_MIN as usize, ACTIVITY_MAX as usize),
+            discord_app_id: self.discord_app_id.trim().to_string(),
             ..self
         }
+    }
+
+    /// Trimmed Discord Application ID. Empty means the built-in yv1 relay only.
+    pub fn discord_app_id(&self) -> &str {
+        self.discord_app_id.trim()
     }
 
     fn advertised(&self) -> (usize, u32, bool, bool, &str) {
@@ -97,7 +102,7 @@ impl VoicePolicy {
             self.max_bitrate,
             self.fec,
             self.dtx,
-            &self.discord_app_id,
+            self.discord_app_id(),
         )
     }
 }
@@ -239,11 +244,9 @@ impl VoiceHub {
 
     pub fn descriptor(&self) -> Value {
         let policy = self.inner.lock().policy.clone();
-        json!({
+        let mut voice = json!({
             "version": VERSION,
             "enabled": true,
-            "provider": "discord-lobby",
-            "appId": policy.discord_app_id,
             "codec": "opus",
             "clockRate": 48000,
             "channels": 1,
@@ -256,7 +259,13 @@ impl VoiceHub {
             "port": self.syncplay_port,
             "wsPath": WS_PATH,
             "maxParticipants": policy.max_participants,
-        })
+        });
+        let app_id = policy.discord_app_id();
+        if !app_id.is_empty() {
+            voice["provider"] = json!("discord-lobby");
+            voice["appId"] = json!(app_id);
+        }
+        voice
     }
 
     /// Replace the live limits. True when clients must be told (participants, bitrate, FEC, DTX).
@@ -314,20 +323,26 @@ impl VoiceHub {
         }
         let key: [u8; 32] = rng.gen();
         g.by_token.insert(token, conn);
-        let lobby = g
-            .lobbies
-            .entry(room.to_string())
-            .or_insert_with(|| {
-                let mut rng = rand::thread_rng();
-                let num: u64 = rng.gen();
-                let secret: [u8; 16] = rng.gen();
-                DiscordLobby {
-                    lobby_id: format!("{num}"),
-                    lobby_secret: hex::encode(secret),
-                }
-            })
-            .clone();
-        let app_id = g.policy.discord_app_id.clone();
+        let app_id = g.policy.discord_app_id().to_string();
+        let lobby = if app_id.is_empty() {
+            DiscordLobby {
+                lobby_id: String::new(),
+                lobby_secret: String::new(),
+            }
+        } else {
+            g.lobbies
+                .entry(room.to_string())
+                .or_insert_with(|| {
+                    let mut rng = rand::thread_rng();
+                    let num: u64 = rng.gen();
+                    let secret: [u8; 16] = rng.gen();
+                    DiscordLobby {
+                        lobby_id: format!("{num}"),
+                        lobby_secret: hex::encode(secret),
+                    }
+                })
+                .clone()
+        };
         g.seats.insert(
             conn,
             Seat {
@@ -823,7 +838,7 @@ fn open(key: &[u8; 32], packet: &[u8]) -> Result<Opened, ()> {
 
 impl SeatSecrets {
     pub fn joined_message(&self) -> Value {
-        json!({
+        let mut joined = json!({
             "version": VERSION,
             "participantId": self.participant_id,
             "username": self.username,
@@ -838,11 +853,15 @@ impl SeatSecrets {
             "clockRate": 48000,
             "channels": 1,
             "ptime": 20,
-            "provider": "discord-lobby",
-            "appId": self.app_id,
-            "lobbyId": self.lobby_id,
-            "lobbySecret": self.lobby_secret,
-        })
+        });
+        let app_id = self.app_id.trim();
+        if !app_id.is_empty() {
+            joined["provider"] = json!("discord-lobby");
+            joined["appId"] = json!(app_id);
+            joined["lobbyId"] = json!(self.lobby_id);
+            joined["lobbySecret"] = json!(self.lobby_secret);
+        }
+        joined
     }
 }
 
@@ -1222,15 +1241,18 @@ mod tests {
             diagnostics: false,
             fec: false,
             dtx: false,
-            discord_app_id: DEFAULT_DISCORD_APP_ID.to_string(),
+            discord_app_id: String::new(),
         }));
         let described = hub.descriptor();
         assert_eq!(described["maxParticipants"], 1);
         assert_eq!(described["maxBitrate"], 16_000);
         assert_eq!(described["fec"], false);
         assert_eq!(described["dtx"], false);
-        assert_eq!(described["appId"], DEFAULT_DISCORD_APP_ID);
-        assert_eq!(described["provider"], "discord-lobby");
+        assert_eq!(described["transport"], "yv1");
+        assert!(described.get("provider").is_none());
+        assert!(described.get("appId").is_none());
+        assert!(described.get("lobbyId").is_none());
+        assert!(described.get("lobbySecret").is_none());
         let _a = joined(&hub, 1, "movie", "alice");
         assert!(matches!(hub.join(2, "movie", "bob", VERSION), Join::Full));
         assert!(matches!(
@@ -1251,8 +1273,63 @@ mod tests {
             diagnostics: true,
             fec: false,
             dtx: false,
-            discord_app_id: DEFAULT_DISCORD_APP_ID.to_string(),
+            discord_app_id: String::new(),
         }));
+    }
+
+    #[test]
+    fn discord_lobby_fields_are_advertised_only_when_an_app_id_is_set() {
+        const TEST_DISCORD_APP_ID: &str = "000000000000000000";
+        let hub = VoiceHub::open_for_test();
+        let described = hub.descriptor();
+        assert_eq!(described["transport"], "yv1");
+        assert_eq!(described["mux"], "syncplay");
+        assert!(described.get("provider").is_none());
+        assert!(described.get("appId").is_none());
+        assert!(described.get("lobbyId").is_none());
+        assert!(described.get("lobbySecret").is_none());
+
+        let native = joined(&hub, 1, "movie", "alice");
+        let native_msg = native.joined_message();
+        assert_eq!(native_msg["transport"], "yv1");
+        assert!(native_msg.get("provider").is_none());
+        assert!(native_msg.get("appId").is_none());
+        assert!(native_msg.get("lobbyId").is_none());
+        assert!(native_msg.get("lobbySecret").is_none());
+        assert!(native.app_id.is_empty());
+        assert!(native.lobby_id.is_empty());
+        assert!(native.lobby_secret.is_empty());
+
+        assert!(hub.set_policy(VoicePolicy {
+            discord_app_id: format!("  {TEST_DISCORD_APP_ID}  "),
+            ..VoicePolicy::default()
+        }));
+        let described = hub.descriptor();
+        assert_eq!(described["provider"], "discord-lobby");
+        assert_eq!(described["appId"], TEST_DISCORD_APP_ID);
+        assert!(described.get("lobbyId").is_none());
+        assert!(described.get("lobbySecret").is_none());
+
+        let discord = joined(&hub, 2, "movie", "bob");
+        let discord_msg = discord.joined_message();
+        assert_eq!(discord_msg["provider"], "discord-lobby");
+        assert_eq!(discord_msg["appId"], TEST_DISCORD_APP_ID);
+        assert!(!discord_msg["lobbyId"].as_str().unwrap_or("").is_empty());
+        assert!(!discord_msg["lobbySecret"].as_str().unwrap_or("").is_empty());
+
+        assert!(hub.set_policy(VoicePolicy {
+            discord_app_id: "   ".into(),
+            ..VoicePolicy::default()
+        }));
+        let described = hub.descriptor();
+        assert!(described.get("provider").is_none());
+        assert!(described.get("appId").is_none());
+        let cleared = joined(&hub, 3, "other", "carol");
+        let cleared_msg = cleared.joined_message();
+        assert!(cleared_msg.get("provider").is_none());
+        assert!(cleared_msg.get("appId").is_none());
+        assert!(cleared_msg.get("lobbyId").is_none());
+        assert!(cleared_msg.get("lobbySecret").is_none());
     }
 
     #[test]
@@ -1392,8 +1469,13 @@ mod tests {
         assert_eq!(caps["Yarmiplay"]["capabilities"]["voice"], true);
         assert_eq!(caps["Yarmiplay"]["voice"]["mux"], "syncplay");
         assert_eq!(caps["Yarmiplay"]["voice"]["port"], server.port);
+        assert_eq!(caps["Yarmiplay"]["voice"]["transport"], "yv1");
         assert!(caps["Yarmiplay"]["voice"].get("udpPort").is_none());
         assert!(caps["Yarmiplay"]["voice"].get("tcpPort").is_none());
+        assert!(caps["Yarmiplay"]["voice"].get("provider").is_none());
+        assert!(caps["Yarmiplay"]["voice"].get("appId").is_none());
+        assert!(caps["Yarmiplay"]["voice"].get("lobbyId").is_none());
+        assert!(caps["Yarmiplay"]["voice"].get("lobbySecret").is_none());
         until_yarm(&mut bob_r, "session").await;
         let join = super::super::protocol::line(
             &serde_json::json!({"Yarmiplay":{"voiceJoin":{"version":1,"mux":true}}}),
@@ -1406,6 +1488,11 @@ mod tests {
             until_yarm(&mut bob_r, "voiceJoined").await["Yarmiplay"]["voiceJoined"].clone();
         assert_eq!(a_joined["mux"], "syncplay");
         assert_eq!(a_joined["port"], server.port);
+        assert_eq!(a_joined["transport"], "yv1");
+        assert!(a_joined.get("provider").is_none());
+        assert!(a_joined.get("appId").is_none());
+        assert!(a_joined.get("lobbyId").is_none());
+        assert!(a_joined.get("lobbySecret").is_none());
         let a = SeatSecrets {
             participant_id: a_joined["participantId"].as_str().unwrap().into(),
             username: "alice".into(),
@@ -1521,6 +1608,9 @@ mod tests {
         let mut bob = session(server.port, "bob").await;
         let caps = yarm(&mut alice, "session").await;
         assert_eq!(caps["Yarmiplay"]["capabilities"]["voice"], true);
+        assert_eq!(caps["Yarmiplay"]["voice"]["transport"], "yv1");
+        assert!(caps["Yarmiplay"]["voice"].get("provider").is_none());
+        assert!(caps["Yarmiplay"]["voice"].get("appId").is_none());
         assert!(caps["Yarmiplay"]["capabilities"]
             .get("voiceSignal")
             .is_none());
@@ -1556,6 +1646,10 @@ mod tests {
         };
         assert_eq!(a.port, server.port);
         assert!(a_joined.get("udpPort").is_none());
+        assert!(a_joined.get("provider").is_none());
+        assert!(a_joined.get("appId").is_none());
+        assert!(a_joined.get("lobbyId").is_none());
+        assert!(a_joined.get("lobbySecret").is_none());
         let b = SeatSecrets {
             participant_id: b_joined["participantId"].as_str().unwrap().into(),
             username: "bob".into(),

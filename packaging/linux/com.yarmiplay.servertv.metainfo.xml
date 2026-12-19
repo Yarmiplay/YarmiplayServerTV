@@ -77,6 +77,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.2.1" date="2026-12-19">
+      <description>
+        <p>Voice chat uses the built-in relay by default. A Discord Application ID is optional.</p>
+      </description>
+    </release>
     <release version="2.2.0" date="2026-12-19">
       <description>
         <p>Crash-safe settings and device lists, rotating redacted logs, a runtime stall watchdog, room-chat device approval, a version chat command, growing and live file relay, Jellyfin HTTPS with a self-signed fallback, per-server UPnP toggles, and a categorized sidebar with icons.</p>
@@ -104,7 +109,7 @@
     </release>
     <release version="2.1.3" date="2026-11-05">
       <description>
-        <p>Discord Application Lobby voice chat integration (App ID 1210325027023753307). Syncplay rooms allocate private Discord voice lobbies with Krisp noise reduction and direct signaling.</p>
+        <p>Optional Discord Application Lobby voice chat integration. Hosts who want Discord lobbies can enter their own Discord Application ID. Leaving it blank uses the built-in voice relay.</p>
       </description>
     </release>
     <release version="2.1.2" date="2026-11-04">

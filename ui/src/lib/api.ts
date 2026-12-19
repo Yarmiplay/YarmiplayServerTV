@@ -95,7 +95,10 @@ export interface SyncplaySettings {
   /** Exactly like the official server: no YarmiplayTV extensions, relay or Jellyfin sharing. */
   vanillaMode: boolean;
   fileRelay: boolean;
-  /** Discord Application ID for room voice chat lobbies. */
+  /**
+   * Optional Discord Application ID for room voice chat lobbies.
+   * Empty uses the built-in yv1 voice relay on the Syncplay port.
+   */
   discordAppId: string;
   /** Relay voice in Syncplay rooms on the Syncplay port (no extra port). On by default, off in vanilla mode. */
   voice: boolean;

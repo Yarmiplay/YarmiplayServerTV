@@ -12,17 +12,22 @@
     voiceMaxBitrate: snap.settings.syncplay.voiceMaxBitrate,
     voiceMaxPacketBytes: snap.settings.syncplay.voiceMaxPacketBytes,
     voiceActivityPerSec: snap.settings.syncplay.voiceActivityPerSec,
-    discordAppId: snap.settings.syncplay.discordAppId || "1210325027023753307",
+    discordAppId: snap.settings.syncplay.discordAppId,
   }));
 
   const pill = $derived(voicePill(snap));
   const vanilla = $derived(snap.settings.syncplay.vanillaMode);
   const port = $derived(snap.settings.syncplay.port);
   const live = $derived(snap.voice);
+  const discordAppId = $derived(snap.settings.syncplay.discordAppId.trim());
+  const discordLobbies = $derived(discordAppId.length > 0);
   const OFF_IN_VANILLA = "Off while vanilla Syncplay mode is on. Turn that off on the Syncplay page.";
 
   function saveLimits() {
-    store.save((s) => Object.assign(s.syncplay, limits.draft), "Voice limits saved. They take effect immediately.");
+    store.save((s) => {
+      Object.assign(s.syncplay, limits.draft);
+      s.syncplay.discordAppId = limits.draft.discordAppId.trim();
+    }, "Voice limits saved. They take effect immediately.");
   }
 </script>
 
@@ -57,12 +62,14 @@
       </li>
       <li>
         <span>Provider</span>
-        <strong>Discord Application Lobbies</strong>
+        <strong>{discordLobbies ? "Discord Application Lobbies" : "Built-in voice relay"}</strong>
       </li>
-      <li>
-        <span>Application ID</span>
-        <strong class="selectable">{snap.settings.syncplay.discordAppId || "1210325027023753307"}</strong>
-      </li>
+      {#if discordLobbies}
+        <li>
+          <span>Application ID</span>
+          <strong class="selectable">{discordAppId}</strong>
+        </li>
+      {/if}
       <li>
         <span>Syncplay port</span>
         <strong>{port}</strong>
@@ -133,9 +140,12 @@
     <p class="sub">Saved limits apply to the running relay immediately. No restart.</p>
     <div class="fields">
       <label class="field">
-        Discord Application ID
-        <input type="text" bind:value={limits.draft.discordAppId} placeholder="1210325027023753307" />
-        <span class="hint">Discord Developer Application ID for room voice chat. Default: 1210325027023753307.</span>
+        Discord Application ID (optional)
+        <input type="text" bind:value={limits.draft.discordAppId} placeholder="Leave blank to use the built-in voice relay" />
+        <span class="hint">
+          Optional. Leave this blank to use the built-in voice relay on the Syncplay port. Hosts who want Discord
+          lobbies can enter their own Discord Application ID.
+        </span>
       </label>
       <label class="field">
         Seats per room
@@ -166,13 +176,13 @@
 
   <section class="card">
     <h2>Fixed by the protocol</h2>
-    <p class="sub">These are not settings. Version 2 of the voice protocol uses Discord Application Lobbies.</p>
+    <p class="sub">These are not settings. Version 1 of the voice protocol requires them.</p>
     <ul class="status">
-      <li><span>Service</span><strong>Discord Voice Chat</strong></li>
-      <li><span>Privacy</span><strong>100% Private (Application Lobbies)</strong></li>
-      <li><span>Audio</span><strong>Krisp NS, Echo Cancellation, AGC</strong></li>
-      <li><span>Codec</span><strong>Opus (48000 Hz mono)</strong></li>
-      <li><span>Transport</span><strong>Discord Voice Edge Network</strong></li>
+      <li><span>Codec</span><strong>Opus</strong></li>
+      <li><span>Clock</span><strong>48000 Hz</strong></li>
+      <li><span>Channels</span><strong>1 (mono)</strong></li>
+      <li><span>Frame</span><strong>20 ms</strong></li>
+      <li><span>Transport</span><strong>yv1 on the Syncplay connection</strong></li>
     </ul>
   </section>
 </div>
@@ -203,5 +213,8 @@
   }
   .notice {
     margin-top: 10px;
+  }
+  .buttons {
+    margin-top: 14px;
   }
 </style>

@@ -138,7 +138,8 @@ pub struct SyncplaySettings {
     pub vanilla_mode: bool,
     /// Let YarmiplayTV clients stream each other's files through this server.
     pub file_relay: bool,
-    /// Discord Application ID for room voice chat lobbies.
+    /// Optional Discord Application ID for room voice chat lobbies.
+    /// Empty (the default) uses the built-in yv1 voice relay on the Syncplay port.
     pub discord_app_id: String,
     /// Relay voice between people in a Syncplay room, on the Syncplay port
     /// itself (no extra port). On by default; off in vanilla mode.
@@ -195,7 +196,7 @@ impl Default for SyncplaySettings {
             upnp: false,
             vanilla_mode: false,
             file_relay: true,
-            discord_app_id: crate::syncplay::voice::DEFAULT_DISCORD_APP_ID.to_string(),
+            discord_app_id: String::new(),
             voice: true,
             voice_max_participants: crate::syncplay::voice::MAX_SEATS as u32,
             voice_max_bitrate: crate::syncplay::voice::DEFAULT_BITRATE,
@@ -520,7 +521,9 @@ YarmiplayServerTV
 
 Voice chat is relayed on the Syncplay port (default 8999). There is no extra
 voice port to open. The Voice page in the app sets the same switch, plus the
-seats, bitrate, packet size, speaking-update limit, FEC, DTX, and logging.
+seats, bitrate, packet size, speaking-update limit, FEC, DTX, logging, and
+an optional Discord Application ID. Leave that ID blank to use the built-in
+voice relay.
 
   --voice       Turn voice chat on and save that setting
   --no-voice    Turn voice chat off and save that setting. Clients are told
@@ -595,6 +598,7 @@ mod tests {
         assert!(!s.syncplay.upnp);
         assert!(!s.jellyfin.upnp);
         assert!(!s.syncplay.enabled && !s.jellyfin.enabled && !s.tls.enabled);
+        assert!(s.syncplay.discord_app_id.is_empty());
     }
 
     #[test]
@@ -608,6 +612,7 @@ mod tests {
         assert_eq!(s.updates.interval_minutes, 30);
         assert!(s.syncplay.file_relay && !s.syncplay.vanilla_mode);
         assert!(s.syncplay.voice);
+        assert!(s.syncplay.discord_app_id.is_empty());
         assert!(s.syncplay.auto_approve_password);
         assert_eq!(s.syncplay.relay_cache_gb, 10);
         assert!(!s.jellyfin.share_with_syncplay);
@@ -753,6 +758,7 @@ mod tests {
     fn voice_limits_default_and_reject_values_outside_the_page() {
         let s = Settings::parse(r#"{"syncplay":{"port":8999}}"#).unwrap();
         assert!(s.syncplay.voice);
+        assert!(s.syncplay.discord_app_id.is_empty());
         assert_eq!(s.syncplay.voice_max_participants, 8);
         assert_eq!(s.syncplay.voice_max_bitrate, 32_000);
         assert_eq!(s.syncplay.voice_max_packet_bytes, 1200);
