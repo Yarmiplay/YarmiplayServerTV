@@ -1442,25 +1442,32 @@ impl App {
 
     /// Sort a library folder's loose episodes into show folders, then rescan.
     pub async fn jellyfin_sort(&self, path: String) -> Result<SortResult, String> {
-        let result = self.sort_folder(path).await?;
+        let result = self.sort_folder(path, false).await?;
         if result.moved > 0 {
             self.rescan_jellyfin().await?;
         }
         Ok(result)
     }
 
-    /// Put back a folder's last sort, then rescan. How many files went back.
+    /// Put back a folder's last sort and stop keeping it sorted, then rescan.
+    /// How many files went back.
     pub async fn jellyfin_sort_undo(&self, path: String) -> Result<usize, String> {
         let log_file = self.paths.sort_log_file();
         let _guard = self.sort_lock.lock().await;
+        let folder = path.clone();
         let back = tokio::task::spawn_blocking(move || {
             let mut log = SortLog::load(&log_file);
-            let back = sort::undo(Path::new(&path), &mut log)?;
+            let back = sort::undo(Path::new(&folder), &mut log)?;
             log.save(&log_file)?;
             Ok::<usize, String>(back)
         })
         .await
         .map_err(|e| e.to_string())??;
+        // Keep sorted would move them straight back.
+        if self.settings.read().jellyfin.keep_sorted.contains(&path) {
+            self.modify_settings(|n| n.jellyfin.keep_sorted.retain(|f| *f != path))?;
+            (self.notify)();
+        }
         self.rescan_jellyfin().await?;
         Ok(back)
     }
@@ -1473,9 +1480,13 @@ impl App {
             .collect()
     }
 
-    async fn sort_folder(&self, path: String) -> Result<SortResult, String> {
+    /// `kept`: only while the folder is still one to keep sorted.
+    async fn sort_folder(&self, path: String, kept: bool) -> Result<SortResult, String> {
         let log_file = self.paths.sort_log_file();
         let _guard = self.sort_lock.lock().await;
+        if kept && !self.settings.read().jellyfin.keep_sorted.contains(&path) {
+            return Ok(SortResult::default());
+        }
         tokio::task::spawn_blocking(move || {
             let mut log = SortLog::load(&log_file);
             let result = sort::apply(Path::new(&path), sort::SETTLE, &mut log)?;
@@ -1493,7 +1504,7 @@ impl App {
         let folders = self.settings.read().jellyfin.keep_sorted.clone();
         let mut moved = 0;
         for folder in folders {
-            match self.sort_folder(folder.clone()).await {
+            match self.sort_folder(folder.clone(), true).await {
                 Ok(r) => {
                     if r.moved > 0 {
                         info!(folder = %folder, moved = r.moved, "sorted new episodes into show folders");
@@ -1675,13 +1686,15 @@ impl App {
         let relay = self.plex_relay_urls(&s);
         let target: PlexApplied = (want, s.plex.shared_sections.clone(), relay.clone());
 
+        // Only switching sharing itself off takes people's access away; Plex or
+        // the server being off does not. It only needs plex.tv, so it happens
+        // even while Plex is down.
+        let unshare = !s.plex.share_with_syncplay && linked && !s.plex.invited.is_empty();
         let pending = {
             let st = self.plex_share.lock();
-            st.applied.as_ref() != Some(&target)
+            (st.applied.as_ref() != Some(&target) || unshare)
                 && st.failed_at.is_none_or(|t| t.elapsed() >= SHARE_RETRY)
         };
-        // Removing invites only needs plex.tv, so it happens even while Plex is down.
-        let unshare = !want && linked && !s.plex.invited.is_empty();
         if pending && (ready || unshare) {
             let result = self.apply_plex_share(&s, want, ready, &relay).await;
             let mut st = self.plex_share.lock();
@@ -1731,7 +1744,7 @@ impl App {
     ) -> Result<(), String> {
         let tv = self.plex_tv()?;
         if !want {
-            if !s.plex.invited.is_empty() {
+            if !s.plex.share_with_syncplay && !s.plex.invited.is_empty() {
                 let (kept, error) = crate::plex::share::unshare_all(&tv, &s.plex.invited).await;
                 self.modify_settings(|n| n.plex.invited = kept)?;
                 if let Some(e) = error {
@@ -1779,9 +1792,13 @@ impl App {
                 .with_plex_auth(tv.section_ids(&machine_id).await)
                 .await?;
             let sections = crate::plex::share::section_ids(s.plex.shared_sections.as_deref(), &ids);
-            for i in &s.plex.invited {
-                self.with_plex_auth(tv.update_share(&machine_id, &i.share_id, &sections).await)
-                    .await?;
+            let (gone, error) =
+                crate::plex::share::update_all(&tv, &machine_id, &sections, &s.plex.invited).await;
+            if !gone.is_empty() {
+                self.modify_settings(|n| n.plex.invited.retain(|i| !gone.contains(&i.share_id)))?;
+            }
+            if let Some(e) = error {
+                return self.with_plex_auth(Err(e)).await;
             }
         }
         Ok(())
@@ -1813,7 +1830,12 @@ impl App {
         let invite = self.with_plex_auth(invite).await?;
         if !s.plex.invited.iter().any(|i| i.share_id == invite.share_id) {
             info!(user = %invite.username, syncplay = %syncplay_name, "invited a Syncplay user to Plex");
-            self.modify_settings(|n| n.plex.invited.push(invite))?;
+            self.modify_settings(|n| {
+                n.plex
+                    .invited
+                    .retain(|i| !i.username.eq_ignore_ascii_case(&invite.username));
+                n.plex.invited.push(invite);
+            })?;
             (self.notify)();
         }
         Ok(())
@@ -1899,7 +1921,24 @@ impl App {
         self.snapshot()
     }
 
+    /// Sign out of plex.tv. The people this app invited lose access first:
+    /// without the sign-in their invites could not be removed any more.
     pub async fn plex_logout(self: &Arc<Self>) -> Result<Snapshot, String> {
+        {
+            let _guard = self.share_lock.lock().await;
+            let invited = self.settings().plex.invited;
+            if let (false, Ok(tv)) = (invited.is_empty(), self.plex_tv()) {
+                let (kept, error) = crate::plex::share::unshare_all(&tv, &invited).await;
+                self.modify_settings(|n| n.plex.invited = kept)?;
+                // An expired sign-in can't remove anything; signing out still has to work.
+                if let Some(e) = error.filter(|e| !e.contains("(401)")) {
+                    (self.notify)();
+                    return Err(format!(
+                        "You're still signed in, because some people's access could not be removed. Try again. ({e})"
+                    ));
+                }
+            }
+        }
         self.secrets.delete(secrets::PLEX_TOKEN)?;
         *self.plex_token.write() = None;
         *self.plex_owned.lock() = None;

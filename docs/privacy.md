@@ -79,7 +79,7 @@ you switch it off (or use vanilla Syncplay mode). Each feature only talks to wha
   that your Plex is available. When one asks for it, they send their plex.tv username, which the app sends to
   plex.tv to invite them as a Plex friend to the libraries you picked. The app keeps their plex.tv username,
   the name they used on your Syncplay server and when they asked, on your computer only, until you remove them
-  or switch sharing off (which removes those invites). Their own plex.tv token is never sent to your computer.
+  or switch sharing off or sign out of Plex in the app (which both remove those invites). Their own plex.tv token is never sent to your computer.
   They then watch from your Plex directly, as with any Plex friend.
 
 ## What stays on your device

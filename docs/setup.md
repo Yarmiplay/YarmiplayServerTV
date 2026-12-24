@@ -180,7 +180,7 @@ Share your home media library with friends in your watch room without handing ou
 If you run a Plex Media Server, you can invite room members directly:
 - Turn on **Share with Syncplay users** on the **Plex** page.
 - When a room member requests access, your server automatically sends an invite to their `plex.tv` username granting access to the specific Plex libraries you selected.
-- Turning off Plex sharing automatically withdraws the invited shares without affecting friends you added manually in Plex.
+- Turning off Plex sharing, or signing out of Plex in the app, withdraws the invited shares without affecting friends you added manually in Plex. Switching Plex itself off leaves them in place.
 
 ### Vanilla Syncplay mode
 
@@ -224,7 +224,7 @@ Loose episode downloads in a folder can appear disorganized in media centers. Ya
 - Shows you an exact preview of planned moves into structured directories (`Show Name/Season 01/`).
 - Moves matching subtitle files (`.srt`, `.ass`) along with the video.
 - Preserves Syncplay file hashes and never overwrites existing files.
-- Enable **Keep sorted** to monitor your download folder and organize incoming files automatically once they have finished downloading.
+- Enable **Keep sorted** to monitor your download folder and organize incoming files automatically once they have finished downloading. **Undo last sort** also switches it off for that folder.
 
 ---
 

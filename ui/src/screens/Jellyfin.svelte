@@ -154,8 +154,11 @@
 
   async function undoSort(path: string) {
     sortBusy = true;
+    const kept = snap.settings.jellyfin.keepSorted.includes(path);
     const back = await store.run(() => api.jellyfinSortUndo(path));
-    if (back !== undefined) store.notify(`Put ${back} file${back === 1 ? "" : "s"} back`);
+    if (back !== undefined) {
+      store.notify(`Put ${back} file${back === 1 ? "" : "s"} back${kept ? " and switched Keep sorted off" : ""}`);
+    }
     if (sortFolder?.path === path) sortPlan = await api.jellyfinSortPreview(path).catch(() => null);
     await loadSorted();
     sortBusy = false;

@@ -25,6 +25,17 @@
   const os = navigator.userAgent.includes("Windows") ? "windows" : navigator.userAgent.includes("Mac") ? "mac" : "linux";
   const inSnap = $derived(snap.update.managedBy === "snap");
 
+  // Signing out also removes the invites this app made, so say so first.
+  let confirmSignOut = $state(false);
+  async function signOut() {
+    if (settings.invited.length > 0 && !confirmSignOut) {
+      confirmSignOut = true;
+      return;
+    }
+    confirmSignOut = false;
+    await store.run(async () => (store.snap = await api.plexLogout()));
+  }
+
   const port = useDraft(() => ({ port: settings.port }));
 
   // Libraries
@@ -80,6 +91,20 @@
     acct.link ? Math.max(1, Math.round((acct.link.expiresAt * 1000 - Date.now()) / 60000)) : 0,
   );
 </script>
+
+{#snippet signOutNotice()}
+  {#if confirmSignOut}
+    <div class="notice warn">
+      Signing out removes the Plex access of {settings.invited.length === 1
+        ? "the person"
+        : `the ${settings.invited.length} people`} this app invited. Your own Plex friends keep theirs.
+      <div class="row buttons">
+        <button class="small" onclick={signOut}>Sign out</button>
+        <button class="small" onclick={() => (confirmSignOut = false)}>Stay signed in</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
 
 <div class="stack">
   <header class="spread">
@@ -176,9 +201,10 @@
           that owns it.
         </div>
         <div class="row buttons">
-          <button onclick={() => store.run(async () => (store.snap = await api.plexLogout()))}>Sign out</button>
+          <button onclick={signOut}>Sign out</button>
           <button onclick={() => api.plexRefresh()}>Check again</button>
         </div>
+        {@render signOutNotice()}
       </section>
     {:else if ready}
       <section class="card">
@@ -191,9 +217,10 @@
           </div>
           <div class="row">
             <button class="small" onclick={() => store.run(() => api.plexRescan(), "Scanning libraries")}>Scan all</button>
-            <button class="small" onclick={() => store.run(async () => (store.snap = await api.plexLogout()))}>Sign out</button>
+            <button class="small" onclick={signOut}>Sign out</button>
           </div>
         </div>
+        {@render signOutNotice()}
         {#if libError}<div class="notice err">{libError}</div>{/if}
         <Libraries
           libraries={libraries?.map((l) => ({ id: l.key, name: l.name, kind: l.kind, locations: l.locations })) ?? null}

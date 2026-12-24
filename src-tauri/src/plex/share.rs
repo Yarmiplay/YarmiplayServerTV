@@ -28,7 +28,7 @@ pub fn with_relay(original: &str, relay: &[String]) -> String {
     all.join(",")
 }
 
-/// Invite `username`, or return the existing invite for them.
+/// Invite `username`, or return the invite they still have.
 pub async fn invite(
     tv: &PlexTv,
     machine_id: &str,
@@ -41,7 +41,10 @@ pub async fn invite(
         .iter()
         .find(|i| i.username.eq_ignore_ascii_case(username))
     {
-        return Ok(known.clone());
+        // Someone who left since then gets a new one.
+        if tv.share_exists(&known.share_id).await != Ok(false) {
+            return Ok(known.clone());
+        }
     }
     if sections.is_empty() {
         return Err("No Plex libraries are shared with Syncplay users".into());
@@ -60,6 +63,29 @@ pub async fn invite(
             .map(|d| d.as_secs())
             .unwrap_or(0),
     })
+}
+
+/// Give everyone invited the libraries picked now. Returns the shares that are
+/// gone (the friend left, or the host removed them in Plex), and an error when
+/// some still have the old libraries.
+pub async fn update_all(
+    tv: &PlexTv,
+    machine_id: &str,
+    sections: &[u64],
+    invites: &[PlexInvite],
+) -> (Vec<String>, Option<String>) {
+    let mut gone = Vec::new();
+    let mut error = None;
+    for i in invites {
+        if let Err(e) = tv.update_share(machine_id, &i.share_id, sections).await {
+            if tv.share_exists(&i.share_id).await == Ok(false) {
+                gone.push(i.share_id.clone());
+            } else {
+                error = Some(e);
+            }
+        }
+    }
+    (gone, error)
 }
 
 /// Remove every tracked share; returns the ones that couldn't be removed.
@@ -114,6 +140,7 @@ mod tests {
                     r#"{"id":77,"invited":{"id":5,"username":"alice"}}"#.into(),
                 ),
                 ("DELETE", "/api/v2/shared_servers/77") => (204, String::new()),
+                ("GET", "/api/v2/shared_servers/77") => (200, "{}".into()),
                 _ => (500, String::new()),
             }
         }))
@@ -149,9 +176,41 @@ mod tests {
             *calls.lock().unwrap(),
             vec![
                 "POST /api/v2/shared_servers",
+                "GET /api/v2/shared_servers/77",
                 "DELETE /api/v2/shared_servers/77",
                 "DELETE /api/v2/shared_servers/99",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_friend_who_left_does_not_stop_the_others() {
+        let base = serve(Arc::new(move |req: Request| {
+            match (req.method.as_str(), req.path.as_str()) {
+                ("PUT", "/api/servers/m1/shared_servers/2") => (200, String::new()),
+                (_, p) if p.ends_with("/1") => (404, String::new()),
+                ("POST", "/api/v2/shared_servers") => (
+                    200,
+                    r#"{"id":4,"invited":{"id":5,"username":"left"}}"#.into(),
+                ),
+                _ => (500, String::new()),
+            }
+        }))
+        .await;
+        let tv = PlexTv::with_base(&base, "cid", Some("acct".into()));
+        let who = |share_id: &str, username: &str| PlexInvite {
+            share_id: share_id.into(),
+            username: username.into(),
+            ..Default::default()
+        };
+        let people = [who("1", "left"), who("2", "alice")];
+        let (gone, error) = update_all(&tv, "m1", &[901], &people).await;
+        assert_eq!((gone, error), (vec!["1".to_string()], None));
+        // plex.tv trouble is not the same as having left.
+        let (gone, error) = update_all(&tv, "m1", &[901], &[who("3", "bob")]).await;
+        assert!(gone.is_empty() && error.is_some());
+        // Asking again after leaving makes a new invite.
+        let again = invite(&tv, "m1", &[901], "left", "Left", &people).await.unwrap();
+        assert_eq!(again.share_id, "4");
     }
 }
