@@ -226,7 +226,8 @@ jobs:
           retention-days: 90
 
   # One fat-LTO link per architecture. shared-key macos-package restores the historical universal cache.
-  # This and macos-universal use GitHub's Intel Macs: a separate pool, so they don't wait for Apple silicon ones.
+  # All Mac jobs use GitHub's Intel Macs, which build for both. The Apple silicon ones ran out during 2.2.2:
+  # GitHub cancels a job that waits 15 minutes for a machine.
   macos-x64:
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -261,7 +262,7 @@ jobs:
           retention-days: 1
 
   macos-arm:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -281,7 +282,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src-tauri/target/aarch64-apple-darwin/release/yarmiplayservertv
-          key: bin-v1-macos-arm-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
+          key: bin-v2-macos-arm-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
       - run: npm ci
       - name: Build
         if: steps.linked.outputs.cache-hit != 'true'
