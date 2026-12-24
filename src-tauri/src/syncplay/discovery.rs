@@ -61,7 +61,7 @@ impl RateLimit {
 
 /// Bind the responder; discovery is optional, so failure only logs.
 pub async fn bind(port: u16) -> Option<UdpSocket> {
-    match UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], port))).await {
+    match UdpSocket::bind(SocketAddr::from((crate::net::LISTEN_V4, port))).await {
         Ok(s) => Some(s),
         Err(e) => {
             warn!(error = %e, port, "LAN discovery unavailable");

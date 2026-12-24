@@ -709,7 +709,8 @@ mod tests {
     #[test]
     fn relative_paths_are_refused() {
         assert!(!is_rooted(Path::new("settings.json")));
-        assert!(is_rooted(Path::new("/tmp/settings.json")));
+        // Without a drive it depends on the current one, so Windows doesn't take it.
+        assert_eq!(is_rooted(Path::new("/tmp/settings.json")), cfg!(unix));
         assert!(is_rooted(Path::new(r"C:\Windows\System32\settings.json")));
         assert!(write_atomic(Path::new("relative.json"), b"{}").is_err());
         let loaded = load_durable(Path::new("relative.json"), parse_json, encode_json);

@@ -1,0 +1,7 @@
+# Windows installer detection can demand elevation for a process whose
+# manifest does not declare requestedExecutionLevel. Cargo test binaries and
+# the programs they spawn inherit this compatibility layer, so a desktop
+# `cargo test` stays on the caller's token. The shipped app and the NSIS
+# setup are launched outside Cargo and keep their own manifests.
+[env]
+__COMPAT_LAYER = { value = "RunAsInvoker", force = false }

@@ -71,7 +71,7 @@ cargo run --example syncplay_server -- <port> [password] [--voice|--no-voice]
 ## Tests & CI
 
 ```sh
-cd src-tauri && cargo test --locked   # Rust unit, protocol, relay, UPnP, ACME, Jellyfin & Plex tests
+cd src-tauri && cargo test --locked   # Rust unit, protocol, relay, UPnP, ACME, Jellyfin & Plex tests. On Windows they run without administrator rights and listen on this computer only (`net::LISTEN_V4`), so neither UAC nor Windows Firewall asks about them.
 npm run check                         # Svelte / TypeScript type check
 npm run build                         # Production frontend bundle
 ```

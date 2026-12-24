@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, UdpSocket};
 /// OS would pick for internet traffic (no packet is sent), falling back to the
 /// first private adapter address.
 pub fn primary_lan_ipv4() -> Option<Ipv4Addr> {
-    let routed = UdpSocket::bind("0.0.0.0:0")
+    let routed = UdpSocket::bind((super::LISTEN_V4, 0))
         .and_then(|s| {
             s.connect("8.8.8.8:80")?;
             s.local_addr()
@@ -50,7 +50,7 @@ pub async fn test_lan_name(name: &str) -> Result<String, String> {
 }
 
 pub fn global_ipv6() -> Option<Ipv6Addr> {
-    UdpSocket::bind("[::]:0")
+    UdpSocket::bind((super::LISTEN_V6, 0))
         .and_then(|s| {
             s.connect("[2001:4860:4860::8888]:53")?;
             s.local_addr()

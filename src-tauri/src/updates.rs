@@ -394,6 +394,15 @@ mod tests {
     }
 
     #[test]
+    fn windows_app_manifest_runs_as_invoker() {
+        let text = include_str!("../windows/app.manifest");
+        assert!(text.contains("Microsoft.Windows.Common-Controls"));
+        assert!(text.contains(r#"requestedExecutionLevel level="asInvoker""#));
+        assert!(!text.contains("requireAdministrator"));
+        assert!(!text.contains("highestAvailable"));
+    }
+
+    #[test]
     fn the_schedule_follows_the_saved_interval() {
         let half_hour = Duration::from_secs(30 * 60);
         let quarter = Duration::from_secs(15 * 60);

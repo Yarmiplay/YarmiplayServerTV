@@ -190,7 +190,7 @@ fn self_signed_choice(
 /// Bind `0.0.0.0:port` and drop it, so a later Jellyfin launch can report a
 /// clear "already in use" error.
 pub fn probe_http_port(port: u16) -> Result<(), String> {
-    match std::net::TcpListener::bind(("0.0.0.0", port)) {
+    match std::net::TcpListener::bind((crate::net::LISTEN_V4, port)) {
         Ok(listener) => {
             drop(listener);
             Ok(())
@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn port_probe_reports_addr_in_use() {
-        let listener = std::net::TcpListener::bind(("0.0.0.0", 0)).unwrap();
+        let listener = std::net::TcpListener::bind((crate::net::LISTEN_V4, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let err = probe_http_port(port).unwrap_err();
         assert!(err.contains("already in use"));

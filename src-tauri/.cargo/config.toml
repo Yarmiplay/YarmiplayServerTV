@@ -1,0 +1,4 @@
+# Same Windows test setting as the repository root. Cargo started in this
+# directory reads this file first.
+[env]
+__COMPAT_LAYER = { value = "RunAsInvoker", force = false }

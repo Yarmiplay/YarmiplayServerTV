@@ -595,7 +595,7 @@ impl Http01Server {
     /// Listen on `port` (IPv4 required, IPv6 when it can).
     pub async fn start(port: u16) -> Result<Self, String> {
         let tokens: Arc<parking_lot::Mutex<HashMap<String, String>>> = Arc::default();
-        let v4 = tokio::net::TcpListener::bind(("0.0.0.0", port)).await.map_err(|e| {
+        let v4 = tokio::net::TcpListener::bind((super::LISTEN_V4, port)).await.map_err(|e| {
             if e.kind() == std::io::ErrorKind::PermissionDenied {
                 return format!(
                     "Couldn't listen on port {port} for Let's Encrypt: this system only lets privileged programs use ports below 1024. On Linux, allow it with: sudo setcap cap_net_bind_service=+ep <path to the app>, or: sudo sysctl net.ipv4.ip_unprivileged_port_start=80"
@@ -605,7 +605,7 @@ impl Http01Server {
         })?;
         let mut listeners = vec![v4];
         // Where IPv6 sockets are dual-stack, the IPv4 bind already covers it.
-        if let Ok(v6) = tokio::net::TcpListener::bind(("::", port)).await {
+        if let Ok(v6) = tokio::net::TcpListener::bind((super::LISTEN_V6, port)).await {
             listeners.push(v6);
         }
         let tasks = listeners

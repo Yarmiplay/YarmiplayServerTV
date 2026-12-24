@@ -215,16 +215,28 @@ fn tls_info(store: &CertStore, lan: &[String]) -> Option<TlsInfo> {
     })
 }
 
+/// An IPv6 socket that takes IPv4 too, bound but not listening yet.
+fn dual_stack_socket(ip: std::net::Ipv6Addr, port: u16) -> std::io::Result<socket2::Socket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let s = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
+    s.set_only_v6(false)?;
+    #[cfg(unix)]
+    s.set_reuse_address(true)?;
+    s.bind(&SocketAddr::from((ip, port)).into())?;
+    Ok(s)
+}
+
 /// Listen on IPv6 and IPv4 at once, so devices with IPv6 reach the PC directly
 /// (no NAT); fall back to IPv4 only where IPv6 is unavailable.
 pub(crate) fn bind_dual_stack(port: u16) -> std::io::Result<TcpListener> {
-    use socket2::{Domain, Protocol, Socket, Type};
+    // A test build takes IPv4 loopback on the same kind of socket: see `LISTEN_V4`.
+    let ip = if cfg!(test) {
+        std::net::Ipv4Addr::LOCALHOST.to_ipv6_mapped()
+    } else {
+        std::net::Ipv6Addr::UNSPECIFIED
+    };
     let v6 = || -> std::io::Result<std::net::TcpListener> {
-        let s = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
-        s.set_only_v6(false)?;
-        #[cfg(unix)]
-        s.set_reuse_address(true)?;
-        s.bind(&SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port)).into())?;
+        let s = dual_stack_socket(ip, port)?;
         s.listen(1024)?;
         s.set_nonblocking(true)?;
         Ok(s.into())
@@ -233,7 +245,7 @@ pub(crate) fn bind_dual_stack(port: u16) -> std::io::Result<TcpListener> {
         Ok(l) => l,
         Err(e) => {
             debug!(error = %e, "IPv6 unavailable, listening on IPv4 only");
-            let l = std::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port)))?;
+            let l = std::net::TcpListener::bind(SocketAddr::from((crate::net::LISTEN_V4, port)))?;
             l.set_nonblocking(true)?;
             l
         }
@@ -1609,11 +1621,17 @@ mod tests {
         let store = Arc::new(DeviceStore::in_memory());
         let server = start_with(SyncplayAccess::Open, false, &store).await;
         assert!(TcpStream::connect(("127.0.0.1", server.port)).await.is_ok());
+        server.stop();
         // Hosts without IPv6 fall back to IPv4 only.
         if std::net::TcpListener::bind("[::1]:0").is_ok() {
-            assert!(TcpStream::connect(("::1", server.port)).await.is_ok());
+            // The app's own address. Not listening, so Windows Firewall doesn't ask.
+            let all = dual_stack_socket(std::net::Ipv6Addr::UNSPECIFIED, 0).unwrap();
+            assert!(!all.only_v6().unwrap(), "takes IPv4 as well");
+            let v6 = dual_stack_socket(std::net::Ipv6Addr::LOCALHOST, 0).unwrap();
+            v6.listen(1).unwrap();
+            let addr = v6.local_addr().unwrap().as_socket().unwrap();
+            assert!(TcpStream::connect(addr).await.is_ok());
         }
-        server.stop();
     }
 
     async fn connect(server: &SyncplayServer) -> Conn {
