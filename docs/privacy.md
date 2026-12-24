@@ -49,7 +49,10 @@ you switch it off (or use vanilla Syncplay mode). Each feature only talks to wha
   others. It does not record the audio, store it, or send it anywhere else, and it does not use a microphone.
   Speaking indicators are whatever each person's own app reports. Join and leave sounds play on their
   devices, not here. Voice uses the Syncplay port (default 8999). There is no extra voice port. When
-  Syncplay's UPnP switch is on, the app asks the router to forward that Syncplay port only.
+  Syncplay's UPnP switch is on, the app asks the router to forward that Syncplay port only. If you choose
+  Discord Application Lobbies on the Voice page and enter your own Discord Application ID, the people in the
+  room get that ID and the room's lobby details from this computer, and their apps can then talk through
+  Discord instead, under Discord's own privacy policy.
 - **File relay** (on by default, off in vanilla Syncplay mode): YarmiplayTV users in a room can play a video
   file that someone else in the room has, and optionally pre-download upcoming playlist entries at lowest
   priority while active playback always comes first. The file's bytes travel from that person's device through your
@@ -85,7 +88,8 @@ Your settings, the approved Syncplay devices, the ACME account and certificates,
 cache and logs), the file relay cache, and the app's rotating log files (`logs/yarmiplayservertv.log` and two
 older copies) are stored only on your computer. Secrets that appear in log lines are redacted. The DuckDNS token and the Jellyfin and Plex sign-ins are kept in the
 system credential store (Windows Credential Manager, macOS Keychain or the Secret Service on Linux). Your media folders
-are read by Jellyfin and never changed or uploaded by the app. The control panel can only be reached from your
+are read by Jellyfin. The app only changes them when you confirm a delete in the library browser, which deletes
+the files. The control panel can only be reached from your
 own computer.
 
 Uninstalling the Microsoft Store copy deletes its data folder. For the other installers, the folders are listed
