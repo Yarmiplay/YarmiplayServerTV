@@ -77,6 +77,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.2.3" date="2026-12-24">
+      <description>
+        <p>Turning Plex off no longer takes away the access of people you invited; signing out does, and asks first. DuckDNS no longer gets a private router address, errors go away once fixed, undoing a sort keeps the files where you put them, and the Network dot shows failed port forwards.</p>
+      </description>
+    </release>
     <release version="2.2.2" date="2026-12-24">
       <description>
         <p>Jellyfin libraries on a drive that isn't connected are no longer removed. Answering a join request no longer disconnects you when the waiting person has a long name in Hebrew or another non-Latin alphabet. Nobody can join under the server's own name, and a Jellyfin or Plex request that never answers no longer hangs. The privacy page now covers deleting from the library browser and Discord voice.</p>
