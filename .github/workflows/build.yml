@@ -226,8 +226,9 @@ jobs:
           retention-days: 90
 
   # One fat-LTO link per architecture. shared-key macos-package restores the historical universal cache.
+  # This and macos-universal use GitHub's Intel Macs: a separate pool, so they don't wait for Apple silicon ones.
   macos-x64:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -247,7 +248,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src-tauri/target/x86_64-apple-darwin/release/yarmiplayservertv
-          key: bin-v1-macos-x64-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
+          key: bin-v2-macos-x64-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
       - run: npm ci
       - name: Build
         if: steps.linked.outputs.cache-hit != 'true'
@@ -296,7 +297,7 @@ jobs:
   # compile jobs are not on the warm critical path.
   macos-universal:
     needs: [macos-x64, macos-arm]
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -313,7 +314,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: src-tauri/target/universal-apple-darwin/release/bundle
-          key: bin-v1-macos-universal-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
+          key: bin-v2-macos-universal-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
 
       - uses: actions/download-artifact@v8
         if: steps.linked.outputs.cache-hit != 'true'
