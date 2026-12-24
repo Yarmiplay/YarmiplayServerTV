@@ -407,11 +407,12 @@ impl JellyfinApi {
 /// Operating-system bookkeeping, not user media. A folder of only these is empty.
 const NON_MEDIA_FILES: &[&str] = &[".DS_Store", "Thumbs.db", "desktop.ini", ".directory"];
 
-/// True when there is nothing left to scan: no locations, or every location is
-/// missing or a directory tree with no media files.
+/// True when there is nothing left to scan: no locations, or every location was
+/// deleted or is a directory tree with no media files.
 ///
-/// A path that cannot be read is kept. A disconnected drive often isn't
-/// `NotFound`, and a library must not be dropped when we can't see inside it.
+/// A path that cannot be read is kept, and so is one whose parent folder is
+/// missing too: the drive isn't connected (Windows says `NotFound` for that),
+/// and a library must not be dropped when we can't see inside it.
 pub fn library_locations_empty(locations: &[String]) -> bool {
     locations.iter().all(|location| {
         let location = location.trim();
@@ -421,7 +422,8 @@ pub fn library_locations_empty(locations: &[String]) -> bool {
 
 fn location_gone_or_empty(path: &Path) -> bool {
     match std::fs::metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        // Deleted only if the folder it was in is still there.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => path.parent().is_some_and(Path::is_dir),
         Err(_) => false,
         Ok(meta) if meta.is_dir() => directory_has_no_media(path),
         Ok(_) => false,
@@ -574,6 +576,8 @@ mod tests {
             with_media.display().to_string(),
         ]));
         assert!(!library_locations_empty(&[file.display().to_string()]));
+        let unplugged = root.path().join("drive").join("Shows");
+        assert!(!library_locations_empty(&[unplugged.display().to_string()]), "its drive isn't connected");
         assert!(video.is_file());
         assert!(nested.join(".DS_Store").is_file());
 
@@ -613,11 +617,13 @@ mod tests {
         let video = movies.join("Movie.mkv");
         touch(&movies, "Movie.mkv");
         let gone = root.path().join("gone");
+        let unplugged = root.path().join("drive").join("Shows");
 
         let body = serde_json::json!([
             {"Name":"Empty","CollectionType":"tvshows","Locations":[empty],"ItemId":"a"},
             {"Name":"Movies","CollectionType":"movies","Locations":[movies, gone],"ItemId":"b"},
             {"Name":"Missing","CollectionType":"music","Locations":[gone],"ItemId":"c"},
+            {"Name":"Unplugged","CollectionType":"tvshows","Locations":[unplugged],"ItemId":"f"},
             {"Name":"NoFolders","Locations":[],"ItemId":"d"},
             {"Name":"  ","Locations":[gone],"ItemId":"e"},
         ])

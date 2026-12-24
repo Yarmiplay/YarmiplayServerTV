@@ -1348,13 +1348,14 @@ impl App {
         .await
     }
 
-    /// Scan for new and removed files. Does not remove library entries.
-    async fn rescan_jellyfin(&self) -> Result<(), String> {
+    /// Scan for new and removed files. Does not remove library entries, so the
+    /// schedule uses this one: a drive may just not be connected yet.
+    pub async fn rescan_jellyfin(&self) -> Result<(), String> {
         self.run_with_auth(|api| async move { api.rescan().await })
             .await
     }
 
-    /// Refresh libraries: drop virtual folders that no longer have any media,
+    /// The Refresh libraries button: drop virtual folders that no longer have any media,
     /// then scan what's left. Media files are never deleted.
     pub async fn jellyfin_rescan(&self) -> Result<(), String> {
         self.run_with_auth(|api| async move {

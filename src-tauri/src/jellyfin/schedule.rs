@@ -1,10 +1,9 @@
 //! Refresh Jellyfin libraries on the same interval as update checks.
 //!
 //! The interval is `updates.interval_minutes` (30 minutes unless the user
-//! picked another). Changing it wakes this loop immediately. The refresh is
-//! the same one as the Jellyfin page's Refresh libraries button: empty
-//! libraries are removed, then Jellyfin scans what's left. Media files are
-//! not deleted.
+//! picked another). Changing it wakes this loop immediately. Jellyfin scans
+//! for new and removed files. Unlike the Jellyfin page's Refresh libraries
+//! button, no library is removed: a drive may just not be connected.
 
 use crate::orchestrator::App;
 use crate::updates::{library_refresh_is_due, FIRST_CHECK};
@@ -43,7 +42,7 @@ pub fn start(handle: AppHandle) {
             if !app.jellyfin_refresh_allowed() {
                 continue;
             }
-            match app.jellyfin_rescan().await {
+            match app.rescan_jellyfin().await {
                 Ok(()) => info!("scheduled Jellyfin library refresh"),
                 Err(e) => warn!(error = %e, "scheduled Jellyfin library refresh"),
             }

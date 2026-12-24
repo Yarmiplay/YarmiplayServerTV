@@ -247,7 +247,7 @@
           </select>
         </label>
         {#if snap.settings.jellyfin.enabled}
-          <p class="muted note">Jellyfin libraries refresh on this schedule. Empty libraries are removed, and media files stay until you delete them.</p>
+          <p class="muted note">Jellyfin looks for new files on this schedule. No library or media file is removed.</p>
         {/if}
       {/if}
       {#if canSelfUpdate}

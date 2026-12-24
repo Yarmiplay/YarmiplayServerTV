@@ -215,7 +215,7 @@ YarmiplayServerTV **owns and manages Jellyfin**:
 
 1. On the **Jellyfin** page, click **Add library**.
 2. Give your library a display name, choose the content type (Movies, TV Shows, Music, etc.), and select the folder on your hard drive where the media is stored.
-3. Click **Refresh libraries** whenever you add new media files. Jellyfin scans every library, and the list on the page reloads. A library whose folders are missing or empty is removed from the list. The files themselves are left where they are.
+3. Click **Refresh libraries** whenever you add new media files. Jellyfin scans every library, and the list on the page reloads. A library whose folders were deleted or are empty is removed from the list, unless the drive they are on is not connected. The files themselves are left where they are.
 
 ### Sort into shows
 
@@ -243,7 +243,7 @@ If you prefer Plex Media Server, you can install it from [plex.tv](https://www.p
 - **Microsoft Store & Snap:** Automatically kept up-to-date by your operating system.
 - **Standalone Windows (.exe, including an older .msi install) & Linux (.deb / AppImage):**
   - Click **Check for updates** on the Dashboard or tray menu to check for new releases.
-  - Turn on **Automatic updates** to check periodically and automatically update when no active Syncplay rooms are in use. Jellyfin libraries refresh on that same schedule. Empty libraries are removed. Media files are only deleted when you confirm a delete in the library browser.
+  - Turn on **Automatic updates** to check periodically and automatically update when no active Syncplay rooms are in use. Jellyfin libraries are scanned for new files on that same schedule. Media files are only deleted when you confirm a delete in the library browser.
   - Every update binary is cryptographically verified against the developer's release signing key before installation.
 
 ---
