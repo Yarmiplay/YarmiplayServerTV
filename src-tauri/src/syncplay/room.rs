@@ -806,8 +806,18 @@ impl ServerState {
         Some((files, index))
     }
 
-    pub fn room_playlist_files(&self, room: &str) -> Vec<String> {
-        self.room_playlist(room).map(|(f, _)| f).unwrap_or_default()
+    /// The names of the files `room`'s members have loaded right now.
+    pub fn room_files(&self, room: &str) -> Vec<String> {
+        let Some(r) = self.rooms.get(room) else {
+            return Vec::new();
+        };
+        r.members
+            .iter()
+            .filter_map(|id| {
+                let file = self.watchers.get(id)?.file.as_ref()?;
+                Some(file.get("name")?.as_str()?.to_string())
+            })
+            .collect()
     }
 
     pub fn all_playlist_names(&self) -> std::collections::HashSet<(String, String)> {
@@ -850,25 +860,43 @@ impl ServerState {
         ids.into_iter().filter_map(|id| self.member(id)).collect()
     }
 
+    /// Replace `room`'s playlist as the server. `index` selects an entry;
+    /// `None` keeps the selection and sends nothing about it. False when the
+    /// room is gone or the playlist is over the protocol's limits.
     pub fn control_set_playlist(
         &mut self,
         room: &str,
         files: Vec<String>,
         index: Option<usize>,
     ) -> bool {
+        let total: usize = files.iter().map(|f| f.chars().count()).sum();
+        if files.len() > protocol::PLAYLIST_MAX_ITEMS || total > protocol::PLAYLIST_MAX_CHARACTERS {
+            return false;
+        }
         let Some(r) = self.rooms.get_mut(room) else {
             return false;
         };
+        let index = index.filter(|i| *i < files.len());
         r.playlist = files.iter().map(|f| json!(f)).collect();
-        r.playlist_index = index.map(|i| json!(i)).unwrap_or(Value::Null);
+        if let Some(i) = index {
+            r.playlist_index = json!(i);
+        } else if r
+            .playlist_index
+            .as_u64()
+            .is_some_and(|i| i as usize >= files.len())
+        {
+            r.playlist_index = Value::Null;
+        }
         r.set_by = Some(super::events::SERVER_SPEAKER.to_string());
         let members = r.members.clone();
         let playlist = r.playlist.clone();
         let playlist_index = r.playlist_index.clone();
         let msg = json!({ "Set": { "playlistChange": { "user": super::events::SERVER_SPEAKER, "files": playlist } } });
         self.send_to(&members, &msg);
-        let msg = json!({ "Set": { "playlistIndex": { "user": super::events::SERVER_SPEAKER, "index": playlist_index } } });
-        self.send_to(&members, &msg);
+        if index.is_some() {
+            let msg = json!({ "Set": { "playlistIndex": { "user": super::events::SERVER_SPEAKER, "index": playlist_index } } });
+            self.send_to(&members, &msg);
+        }
         true
     }
 
@@ -1124,11 +1152,13 @@ impl ServerState {
 
     fn free_username(&self, wanted: &str) -> String {
         let mut name = truncate(wanted, self.opts.max_username_length);
-        let taken: Vec<String> = self
+        let mut taken: Vec<String> = self
             .watchers
             .values()
             .map(|w| w.name.to_lowercase())
             .collect();
+        // The server chats under this name, so nobody else can.
+        taken.push(super::events::SERVER_SPEAKER.to_lowercase());
         while taken.contains(&name.to_lowercase()) {
             name.push('_');
         }
@@ -2060,6 +2090,92 @@ mod tests {
             5.0,
         );
         assert!(!keep);
+    }
+
+    #[test]
+    fn room_files_are_what_members_have_loaded() {
+        let mut s = ServerState::new(SyncplayOptions::default());
+        let _a = join(&mut s, 1, "alice", "movie", 0.0);
+        let _b = join(&mut s, 2, "bob", "movie", 0.0);
+        let _c = join(&mut s, 3, "carol", "elsewhere", 0.0);
+        assert!(s.room_files("movie").is_empty());
+        s.handle_message(1, &msg(json!({ "Set": { "file": { "name": "Live: Kan 11", "duration": 0.0, "size": 1 } } })), 1.0);
+        s.handle_message(3, &msg(json!({ "Set": { "file": { "name": "other.mkv", "duration": 1.0, "size": 1 } } })), 1.0);
+        assert_eq!(s.room_files("movie"), ["Live: Kan 11"]);
+        assert!(s.room_files("nobody").is_empty());
+    }
+
+    #[test]
+    fn the_server_speaks_and_edits_playlists_under_its_own_name() {
+        let mut s = ServerState::new(SyncplayOptions::default());
+        let mut a = join(&mut s, 1, "alice", "movie", 1.0);
+        let mut other = join(&mut s, 2, "carol", "elsewhere", 1.0);
+        drain(&mut a);
+        drain(&mut other);
+        assert!(s.inject_chat(
+            "movie",
+            crate::syncplay::events::SERVER_SPEAKER,
+            "line one
+
+line two"
+        ));
+        let out = drain(&mut a);
+        assert_eq!(out.len(), 2);
+        assert_eq!(
+            out[0]["Chat"],
+            json!({ "message": "line one", "username": "YarmiplayServerTV" })
+        );
+        assert_eq!(out[1]["Chat"]["message"], "line two");
+        assert!(drain(&mut other).is_empty(), "other rooms don't hear it");
+
+        assert!(s.control_set_playlist("movie", vec!["a.mkv".into(), "b.mkv".into()], Some(1)));
+        let out = drain(&mut a);
+        assert_eq!(
+            out[0]["Set"]["playlistChange"],
+            json!({ "user": "YarmiplayServerTV", "files": ["a.mkv", "b.mkv"] })
+        );
+        assert_eq!(
+            out[1]["Set"]["playlistIndex"],
+            json!({ "user": "YarmiplayServerTV", "index": 1 })
+        );
+        assert_eq!(
+            s.room_playlist("movie"),
+            Some((vec!["a.mkv".to_string(), "b.mkv".to_string()], Some(1)))
+        );
+        // Without an index only the list goes out.
+        assert!(s.control_set_playlist("movie", vec!["a.mkv".into()], None));
+        let out = drain(&mut a);
+        assert_eq!(out.len(), 1);
+        assert_eq!(
+            s.room_playlist("movie").unwrap().1,
+            None,
+            "an index past the end is cleared"
+        );
+
+        // Adding to the end while something plays keeps the selection.
+        assert!(s.control_set_playlist("movie", vec!["a.mkv".into()], Some(0)));
+        drain(&mut a);
+        assert!(s.control_set_playlist("movie", vec!["a.mkv".into(), "next.mkv".into()], None));
+        assert_eq!(s.room_playlist("movie").unwrap().1, Some(0));
+        assert!(drain(&mut a).iter().all(|m| m["Set"].get("playlistIndex").is_none()));
+
+        // Past the protocol's limits nothing changes.
+        let too_many = vec!["x".to_string(); protocol::PLAYLIST_MAX_ITEMS + 1];
+        assert!(!s.control_set_playlist("movie", too_many, None));
+        assert!(!s.control_set_playlist("movie", vec!["x".repeat(protocol::PLAYLIST_MAX_CHARACTERS + 1)], None));
+        assert_eq!(s.room_playlist("movie").unwrap().0.len(), 2);
+        assert!(!s.inject_chat("nowhere", crate::syncplay::events::SERVER_SPEAKER, "hi"));
+    }
+
+    #[test]
+    fn nobody_can_log_in_as_the_server() {
+        let mut s = ServerState::new(SyncplayOptions::default());
+        let mut a = join(&mut s, 1, "yarmiplayservertv", "movie", 1.0);
+        let hello = drain(&mut a)
+            .into_iter()
+            .find(|m| m.get("Hello").is_some())
+            .unwrap();
+        assert_eq!(hello["Hello"]["username"], "yarmiplayservertv_");
     }
 
     #[test]

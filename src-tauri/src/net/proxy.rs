@@ -75,6 +75,9 @@ impl LocalProxy {
         let client = crate::net::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(5))
+            // Idle gap only. A video stream keeps resetting it; a library
+            // request that is accepted and then never answered does not.
+            .read_timeout(Duration::from_secs(30))
             .pool_idle_timeout(Duration::from_secs(30))
             .build()
             .expect("reqwest client");
@@ -174,6 +177,34 @@ impl LocalProxy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::to_bytes;
+
+    #[tokio::test]
+    async fn no_target_is_the_not_found_page_and_a_target_returns_the_upstream_body() {
+        let proxy = LocalProxy::new("Jellyfin");
+        let req = Request::builder().uri("/").body(Body::empty()).unwrap();
+        let resp = proxy.forward(req, "203.0.113.5".parse().unwrap(), true).await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        let body = to_bytes(resp.into_body(), 64).await.unwrap();
+        assert_eq!(&body[..], b"Not found");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let app = axum::Router::new().fallback(|| async { "jellyfin web" });
+            let _ = axum::serve(listener, app).await;
+        });
+        proxy.set_target(Some(port));
+        let req = Request::builder()
+            .uri("/web/index.html")
+            .body(Body::empty())
+            .unwrap();
+        let resp = proxy.forward(req, "203.0.113.5".parse().unwrap(), true).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = to_bytes(resp.into_body(), 1024).await.unwrap();
+        assert_eq!(&body[..], b"jellyfin web");
+    }
+
 
     #[test]
     fn hop_by_hop_headers_are_dropped() {

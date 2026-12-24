@@ -101,8 +101,9 @@ impl RoomControl {
         self.with_state(|s| s.room_paused(room)).flatten()
     }
 
+    /// The files `room`'s members have loaded (a solo pick is not on the playlist).
     pub fn files(&self, room: &str) -> Vec<String> {
-        self.with_state(|s| s.room_playlist_files(room))
+        self.with_state(|s| s.room_files(room))
             .unwrap_or_default()
     }
 

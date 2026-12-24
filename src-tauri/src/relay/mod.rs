@@ -8,6 +8,11 @@
 //! The cache is wiped at startup, files unused for a day are dropped, and the
 //! total stays under the configured size and a free-disk floor (oldest chunks
 //! go first).
+//!
+//! The server also serves files from its own disk ([`LocalSource`]), such as a
+//! torrent that is still downloading: readers read them in place, and the
+//! server counts as one more source. Clients treat an unfinished file with no
+//! sources as unavailable, so that count matters.
 
 pub mod cache;
 pub mod growing;
@@ -109,6 +114,11 @@ impl RelayFile {
 
     fn bump(&self) {
         self.progress.send_modify(|g| *g = g.wrapping_add(1));
+    }
+
+    /// Who can supply the file: its seeders, and this server for its own files.
+    fn sources(&self) -> usize {
+        self.seeders.len() + usize::from(self.local.is_some())
     }
 }
 
@@ -312,13 +322,13 @@ impl Relay {
         let mut active: Vec<RelayActivity> = st
             .files
             .values_mut()
-            .filter(|f| !f.seeders.is_empty() || !f.readers.is_empty())
+            .filter(|f| f.sources() > 0 || !f.readers.is_empty())
             .map(|f| RelayActivity {
                 room: f.room.clone(),
                 name: f.name.clone(),
                 size: f.size,
                 cached_bytes: f.cached_bytes(),
-                sources: f.seeders.len(),
+                sources: f.sources(),
                 readers: f.readers.len(),
                 rate: f.rate.rate(now),
             })
@@ -419,7 +429,8 @@ impl Relay {
     }
 
     /// Register a local (possibly growing) file in `room`. `None` while the
-    /// relay is off or `size` is 0.
+    /// relay is off or `size` is 0. Adding a file again swaps where its bytes
+    /// come from and keeps its viewers.
     pub fn add_local(
         &self,
         room: &str,
@@ -435,30 +446,59 @@ impl Relay {
         }
         let id = file_id(room, size, quick_hash);
         let now = Instant::now();
-        st.files.insert(
-            id.clone(),
-            RelayFile {
-                room: room.to_string(),
-                name: name.to_string(),
-                size,
-                duration,
-                quick_hash: quick_hash.to_string(),
-                seeders: Vec::new(),
-                chunks: Vec::new(),
-                readers: HashMap::new(),
-                penalties: HashMap::new(),
-                rate: RateMeter::default(),
-                last_used: now,
-                progress: watch::channel(0).0,
-                local: Some(source),
-            },
-        );
+        let f = st.files.entry(id.clone()).or_insert_with(|| RelayFile {
+            room: room.to_string(),
+            name: name.to_string(),
+            size,
+            duration,
+            quick_hash: quick_hash.to_string(),
+            seeders: Vec::new(),
+            chunks: (0..chunk_count(size)).map(|_| Chunk::new(now)).collect(),
+            readers: HashMap::new(),
+            penalties: HashMap::new(),
+            rate: RateMeter::default(),
+            last_used: now,
+            progress: watch::channel(0).0,
+            local: None,
+        });
+        f.local = Some(source);
+        if f.duration <= 0.0 {
+            f.duration = duration;
+        }
+        f.last_used = now;
+        f.bump();
         let list = room_list(&mut st, room);
         st.sent.insert(room.to_string(), list.clone());
         st.out.push(Msg::Room(room.to_string(), "files", list));
         drop(st);
         self.flush();
         Some(id)
+    }
+
+    /// Drop a local file this server was serving. Readers see it disappear.
+    pub fn remove_local(&self, id: &str) {
+        {
+            let mut st = self.inner.st.lock();
+            let Some(f) = st.files.get_mut(id) else { return };
+            f.local = None;
+            f.bump();
+            let room = f.room.clone();
+            let list = room_list(&mut st, &room);
+            st.sent.insert(room.clone(), list.clone());
+            st.out.push(Msg::Room(room, "files", list));
+        }
+        self.flush();
+    }
+
+    /// How many clients are reading `id` right now. Zero when the file is gone.
+    pub fn reader_count(&self, id: &str) -> usize {
+        self.inner
+            .st
+            .lock()
+            .files
+            .get(id)
+            .map(|f| f.readers.len())
+            .unwrap_or(0)
     }
 
     pub fn growing_segments(&self, room: &str, id: &str, from: usize) -> Option<Value> {
@@ -887,7 +927,8 @@ impl Relay {
         let ids: Vec<String> = st.files.keys().cloned().collect();
         for id in ids {
             let f = st.files.get_mut(&id).unwrap();
-            if !f.readers.is_empty() {
+            // The server's own files stay until whoever added them removes them.
+            if !f.readers.is_empty() || f.local.is_some() {
                 continue;
             }
             let busy = f
@@ -957,14 +998,14 @@ fn room_list(st: &mut State, room: &str) -> Value {
         .filter(|(_, f)| f.room == room)
         .filter_map(|(id, f)| {
             let cached = f.cached_bytes();
-            (!f.seeders.is_empty() || cached > 0 || f.local.is_some()).then(|| {
+            (f.sources() > 0 || cached > 0).then(|| {
                 let mut v = json!({
                     "id": id,
                     "name": f.name,
                     "size": f.size,
                     "duration": f.duration,
                     "quickHash": f.quick_hash,
-                    "sources": f.seeders.len(),
+                    "sources": f.sources(),
                     "cachedBytes": cached,
                     "rate": f.rate.rate(now),
                 });
@@ -984,9 +1025,8 @@ fn room_list(st: &mut State, room: &str) -> Value {
 pub struct FileInfo {
     pub name: String,
     pub size: u64,
-    pub growing: bool,
-    pub live: bool,
-    pub written: u64,
+    /// Set for media still being written (or that was).
+    pub media: Option<GrowingMedia>,
 }
 
 impl Relay {
@@ -998,18 +1038,10 @@ impl Relay {
         st.files
             .get(id)
             .filter(|f| f.room == room)
-            .map(|f| {
-                let media = f.local.as_ref().and_then(|l| l.media());
-                FileInfo {
-                    name: f.name.clone(),
-                    size: f.size,
-                    growing: media.as_ref().is_some_and(|m| m.growing),
-                    live: media.as_ref().is_some_and(|m| m.live),
-                    written: media
-                        .as_ref()
-                        .map(|m| m.length)
-                        .unwrap_or_else(|| f.cached_bytes()),
-                }
+            .map(|f| FileInfo {
+                name: f.name.clone(),
+                size: f.size,
+                media: f.local.as_ref().and_then(|l| l.media()),
             })
     }
 
@@ -1081,26 +1113,11 @@ impl Relay {
     ) -> Option<Vec<u8>> {
         let index = offset / CHUNK;
         let within = offset % CHUNK;
+        let local = self.inner.st.lock().files.get(id)?.local.clone();
+        if let Some(local) = local {
+            return self.read_local(id, &local, offset, max).await;
+        }
         loop {
-            let local = {
-                let st = self.inner.st.lock();
-                st.files.get(id).and_then(|f| f.local.clone())
-            };
-            if let Some(source) = local {
-                if let Some(data) = source.read(offset, max).await {
-                    if !data.is_empty() {
-                        return Some(data);
-                    }
-                    if !source.media().is_some_and(|m| m.growing) {
-                        return Some(data);
-                    }
-                }
-                tokio::time::timeout(READ_STALL, rx.changed())
-                    .await
-                    .ok()?
-                    .ok()?;
-                continue;
-            }
             let ready = {
                 let mut st = self.inner.st.lock();
                 rx.borrow_and_update();
@@ -1113,7 +1130,7 @@ impl Relay {
                 }
                 let now = Instant::now();
                 f.last_used = now;
-                let c = &mut f.chunks[index as usize];
+                let c = f.chunks.get_mut(index as usize)?;
                 if c.state != ChunkState::Missing && c.have > within {
                     c.pins += 1;
                     c.last_used = now;
@@ -1155,6 +1172,28 @@ impl Relay {
                 .ok()?
                 .ok()?;
         }
+    }
+
+    /// [`Self::read_at`] for a file on this server's disk.
+    async fn read_local(
+        &self,
+        id: &str,
+        local: &Arc<dyn LocalSource>,
+        offset: u64,
+        max: u64,
+    ) -> Option<Vec<u8>> {
+        let data = tokio::time::timeout(READ_STALL, local.read(offset, max))
+            .await
+            .ok()??;
+        if data.is_empty() {
+            return None;
+        }
+        if let Some(f) = self.inner.st.lock().files.get_mut(id) {
+            let now = Instant::now();
+            f.rate.add(now, data.len() as u64);
+            f.last_used = now;
+        }
+        Some(data)
     }
 
     /// Check that `conn` may upload `upload`; returns where its bytes go.

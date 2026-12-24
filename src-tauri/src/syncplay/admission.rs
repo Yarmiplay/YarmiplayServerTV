@@ -230,9 +230,7 @@ pub fn handle(
     }
     .map(|mut r| {
         for line in &mut r.here {
-            if line.len() > max_chat {
-                line.truncate(max_chat);
-            }
+            *line = super::protocol::truncate(line, max_chat);
         }
         r
     })
@@ -413,5 +411,16 @@ mod tests {
         assert!(reply.here[0].contains("denied by host"));
         assert!(!store.is_approved("A"));
         assert!(handle(&store, &look("pending", "movie"), true, 150).is_none());
+    }
+
+    #[test]
+    fn long_names_in_any_alphabet_are_cut_between_letters() {
+        let store = DeviceStore::in_memory();
+        let name = "a".to_string() + &"\u{05d0}".repeat(200);
+        store.request("A", "k", "Phone", &name, "1.1.1.1").unwrap();
+        store.set_pending_room("A", Some("movie".into()));
+        let reply = handle(&store, &look("pending", "movie"), true, 150).unwrap();
+        assert_eq!(reply.here[0].chars().count(), 150);
+        assert!(reply.here[0].starts_with("Waiting: a\u{05d0}"));
     }
 }

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::syncplay::protocol::line;
+use futures_util::future::BoxFuture;
 use crate::syncplay::{Extensions, SyncplayOptions, SyncplayServer};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -410,6 +411,127 @@ async fn vanilla_clients_and_vanilla_mode_get_no_relay() {
     let r = reqwest::get(format!("http://127.0.0.1:{port}/yarmiplay/info")).await;
     assert!(r.is_err() || !r.unwrap().status().is_success());
     server.stop();
+}
+
+/// A file still arriving on the server's disk, as a torrent would be.
+struct Growing {
+    data: Arc<Vec<u8>>,
+    have: Arc<tokio::sync::watch::Sender<u64>>,
+}
+
+impl LocalSource for Growing {
+    fn read(&self, offset: u64, max: u64) -> BoxFuture<'static, Option<Vec<u8>>> {
+        let (data, mut rx) = (self.data.clone(), self.have.subscribe());
+        Box::pin(async move {
+            rx.wait_for(|have| *have > offset).await.ok()?;
+            let have = *rx.borrow();
+            let end = have.min(offset + max) as usize;
+            Some(data[offset as usize..end].to_vec())
+        })
+    }
+
+    fn have_bytes(&self) -> u64 {
+        *self.have.borrow()
+    }
+}
+
+/// The server's own file is listed as a source and streams while it grows.
+#[tokio::test]
+async fn local_files_stream_while_they_arrive() {
+    let (server, relay, _dir) = start().await;
+    let port = server.port;
+    let data = Arc::new(content(3 * CHUNK as usize + 7));
+    let have = Arc::new(tokio::sync::watch::channel(0u64).0);
+    let mut reader = Client::connect(port, "reader", true).await;
+    let id = relay
+        .add_local(
+            "movie",
+            "[SubsPlease] Show - 01 (1080p) [X].mkv",
+            data.len() as u64,
+            1440.0,
+            &hash_of(&data),
+            Arc::new(Growing { data: data.clone(), have: have.clone() }),
+        )
+        .unwrap();
+    let files = reader
+        .until(|m| m["Yarmiplay"]["files"][0]["id"].is_string())
+        .await;
+    let entry = &files["Yarmiplay"]["files"][0];
+    assert_eq!(entry["sources"], 1, "the server counts as a source");
+    assert_eq!(entry["name"], "[SubsPlease] Show - 01 (1080p) [X].mkv");
+    assert_eq!(entry["duration"], 1440.0);
+
+    // Half of it is there: a range in that half comes back at once.
+    have.send_replace(data.len() as u64 / 2);
+    let resp = reqwest::Client::new()
+        .get(format!("http://127.0.0.1:{port}/yarmiplay/files/{id}"))
+        .bearer_auth(&reader.token)
+        .header("Range", "bytes=100-199")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 206);
+    assert!(resp.bytes().await.unwrap()[..] == data[100..200]);
+
+    // The whole file waits for the rest, then arrives intact.
+    let all = {
+        let (token, id) = (reader.token.clone(), id.clone());
+        tokio::spawn(async move {
+            reqwest::Client::new()
+                .get(format!("http://127.0.0.1:{port}/yarmiplay/files/{id}"))
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap()
+                .bytes()
+                .await
+                .unwrap()
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!all.is_finished(), "the end isn't there yet");
+    have.send_replace(data.len() as u64);
+    let got = all.await.unwrap();
+    assert!(got[..] == data[..]);
+
+    relay.remove_local(&id);
+    let files = reader.until(|m| m["Yarmiplay"].get("files").is_some()).await;
+    assert_eq!(files["Yarmiplay"]["files"], json!([]));
+    server.stop();
+}
+
+/// The sweep leaves the server's own files alone, and adding one again (a
+/// torrent that finished) keeps the people already watching it.
+#[tokio::test]
+async fn local_files_outlive_the_sweep_and_keep_their_viewers() {
+    let dir = tempfile::tempdir().unwrap();
+    let relay = Relay::new(dir.path().join("cache"), 1 << 30, true);
+    let data = Arc::new(content(CHUNK as usize + 7));
+    let source = || {
+        Arc::new(Growing {
+            data: data.clone(),
+            have: Arc::new(tokio::sync::watch::channel(data.len() as u64).0),
+        })
+    };
+    let add = || relay.add_local("movie", "a.mkv", data.len() as u64, 60.0, "hash", source()).unwrap();
+    let id = add();
+    let sweep = |later: Duration| relay.sweep(&mut relay.inner.st.lock(), Instant::now() + later);
+    sweep(Duration::ZERO);
+    sweep(UNUSED_TTL * 2);
+    assert!(relay.file_info("movie", &id).is_some(), "still there with nobody reading");
+
+    let (reader, mut rx) = relay.open_reader(&id, 0, Mode::Stream, 0).unwrap();
+    assert_eq!(add(), id);
+    assert_eq!(relay.reader_count(&id), 1, "the viewer is still registered");
+    assert_eq!(relay.read_at(&id, reader, &mut rx, 5, 10).await.unwrap(), data[5..15]);
+
+    // Removed while someone reads it: no panic, and the entry goes once they leave.
+    relay.remove_local(&id);
+    let read = relay.read_at(&id, reader, &mut rx, 0, 10);
+    assert!(tokio::time::timeout(Duration::from_millis(100), read).await.is_err(), "waits for another source");
+    relay.close_reader(&id, reader);
+    sweep(Duration::ZERO);
+    assert!(relay.file_info("movie", &id).is_none());
 }
 
 /// The browser player streams with many `Range` requests at once, from another origin.

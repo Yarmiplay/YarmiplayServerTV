@@ -123,47 +123,33 @@ pub async fn get_file(
     let Some(info) = relay.file_info(room, id) else {
         return status(StatusCode::NOT_FOUND, "No such file in your room");
     };
-    const PREFETCH_CAP: u64 = 96 << 20;
-    let growing = info.growing || info.live;
-    let written = if growing { info.written } else { info.size };
-    let size = if growing { written.max(info.size) } else { info.size };
-    if growing {
-        if let Some(raw) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-            if let Some(spec) = raw.trim().strip_prefix("bytes=") {
-                let start = spec.split('-').next().unwrap_or("").trim();
-                if let Ok(start) = start.parse::<u64>() {
-                    if start >= written {
-                        return range_unsatisfiable(written);
-                    }
-                    if mode == Mode::Prefetch && start >= PREFETCH_CAP {
-                        return range_unsatisfiable(written);
-                    }
-                }
-            }
-        } else if mode == Mode::Prefetch && written == 0 {
-            return range_unsatisfiable(written);
-        }
-    }
-    let range_size = if growing { written.max(1) } else { size };
+    let size = info.size;
     let range = match parse_range(
         headers.get(header::RANGE).and_then(|v| v.to_str().ok()),
-        range_size,
+        size,
     ) {
         Ok(r) => r,
-        Err(Unsatisfiable) => return range_unsatisfiable(if growing { written } else { size }),
+        Err(Unsatisfiable) => return range_unsatisfiable(size),
     };
-    let (mut start, mut end) = range.unwrap_or((0, range_size.saturating_sub(1)));
-    if growing {
-        if !info.growing {
-            end = end.min(written.saturating_sub(1));
+    let (start, mut end) = range.unwrap_or((0, size.saturating_sub(1)));
+
+    // Media still being written: nothing at or after its length yet (or ever,
+    // once it stopped growing). A range that runs past it is filled as bytes
+    // are written, except for a prefetch, which takes what's there.
+    if let Some(m) = &info.media {
+        const PREFETCH_CAP: u64 = 96 << 20;
+        let prefetch = mode == Mode::Prefetch;
+        if start >= m.length || (prefetch && (m.growing || m.live) && start >= PREFETCH_CAP) {
+            return range_unsatisfiable(size);
         }
-        if mode == Mode::Prefetch {
-            end = end.min(PREFETCH_CAP.saturating_sub(1)).min(written.saturating_sub(1));
+        if prefetch && (m.growing || m.live) {
+            end = end.min(PREFETCH_CAP - 1);
         }
-        start = start.min(end);
+        if !m.growing || prefetch {
+            end = end.min(m.length.saturating_sub(1));
+        }
     }
-    let size = if growing { written } else { info.size };
-    let len = if size == 0 { 0 } else { end.saturating_sub(start) + 1 };
+    let len = if size == 0 { 0 } else { end - start + 1 };
 
     let body = if *method == Method::HEAD || len == 0 {
         Body::empty()
@@ -220,10 +206,12 @@ pub async fn get_file(
     };
     let h = r.headers_mut();
     h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    h.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static(content_type(&info.name)),
-    );
+    let mime = info
+        .media
+        .as_ref()
+        .and_then(|m| HeaderValue::from_str(&m.content_type).ok())
+        .unwrap_or_else(|| HeaderValue::from_static(content_type(&info.name)));
+    h.insert(header::CONTENT_TYPE, mime);
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     if range.is_some() {
@@ -326,5 +314,38 @@ mod tests {
     fn content_types() {
         assert_eq!(content_type("A.MKV"), "video/x-matroska");
         assert_eq!(content_type("noext"), "application/octet-stream");
+    }
+
+    #[tokio::test]
+    async fn growing_prefetch_clamps_to_written_length_and_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let relay = Relay::new(dir.path().join("cache"), 1 << 30, true);
+        let (gf, mut writer) =
+            crate::relay::growing::GrowingFile::create(&dir.path().join("live.ts"), true, "video/mp2t")
+                .unwrap();
+        let data = vec![0x47u8; 188 * 100];
+        writer.write(&data).unwrap();
+        let id = relay.add_local("room", "Live: test", 10 << 30, 0.0, "growing-prefetch-test", std::sync::Arc::new(crate::relay::GrowingSource(gf))).unwrap();
+
+        // Unbounded prefetch clamps to currently written length instead of 10 GiB.
+        let resp = get_file(&relay, "room", &id, &Method::HEAD, &HeaderMap::new(), Mode::Prefetch, 0).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let cl: u64 = resp
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(cl, data.len() as u64);
+
+        // Prefetch starting at/beyond the 96 MiB cap is rejected with 416.
+        let mut hdrs = HeaderMap::new();
+        hdrs.insert(header::RANGE, HeaderValue::from_static("bytes=100663296-"));
+        let resp = get_file(&relay, "room", &id, &Method::HEAD, &hdrs, Mode::Prefetch, 0).await;
+        assert_eq!(resp.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+        drop(writer);
     }
 }
