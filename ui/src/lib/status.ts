@@ -65,7 +65,7 @@ export function tlsPill(s: Snapshot): Pill {
   switch (t.phase) {
     case "ready":
       return t.error
-        ? { kind: "warn", text: "Renewal failed" }
+        ? { kind: "warn", text: "Needs attention" }
         : { kind: t.staging ? "warn" : "ok", text: t.staging ? "Test certificate" : "Certificate active" };
     case "issuing":
       return { kind: "busy", text: "Getting certificate" };
@@ -84,6 +84,13 @@ export function upnpPill(s: Snapshot): Pill {
   if (u.error || u.mappings.some((m) => m.state === "error")) return { kind: "err", text: "Not forwarded" };
   if (u.doubleNat) return { kind: "warn", text: "Double NAT" };
   return { kind: "ok", text: "Forwarded" };
+}
+
+/** The Network page's worst news: the certificate or the port forwarding. */
+export function networkPill(s: Snapshot): Pill {
+  const rank = ["", "ok", "busy", "warn", "err"];
+  const [tls, upnp] = [tlsPill(s), upnpPill(s)];
+  return rank.indexOf(upnp.kind) > rank.indexOf(tls.kind) ? upnp : tls;
 }
 
 /** A UPnP port mapping's state, as a pill. */

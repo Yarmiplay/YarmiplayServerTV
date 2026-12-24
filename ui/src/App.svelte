@@ -3,7 +3,7 @@
   import logo from "./assets/logo.svg";
   import { store } from "./lib/store.svelte";
   import { api, errorText } from "./lib/api";
-  import { jellyfinPill, plexPill, syncplayPill, tlsPill, upnpPill, voicePill, type Pill } from "./lib/status";
+  import { jellyfinPill, networkPill, plexPill, syncplayPill, voicePill, type Pill } from "./lib/status";
   import Dashboard from "./screens/Dashboard.svelte";
   import Syncplay from "./screens/Syncplay.svelte";
   import Voice from "./screens/Voice.svelte";
@@ -36,7 +36,7 @@
         label: "Network",
         icon: "network" as IconName,
         group: "Servers",
-        pill: s ? (s.settings.tls.enabled ? tlsPill(s) : upnpPill(s)) : null,
+        pill: pill(networkPill),
       },
       { id: "logs" as Screen, label: "Logs", icon: "logs" as IconName, group: "App", pill: null },
       { id: "about" as Screen, label: "About", icon: "about" as IconName, group: "App", pill: null },

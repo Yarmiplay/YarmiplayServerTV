@@ -33,7 +33,7 @@
 <div class="logs">
   <header class="spread">
     <h1>Logs</h1>
-    <div class="row">
+    <div class="row tools">
       <select bind:value={level} aria-label="Level">
         <option value="error">Errors</option>
         <option value="warn">Warnings</option>
@@ -65,7 +65,21 @@
   h1 {
     font-size: 1.6em;
   }
+  .tools {
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .tools select {
+    width: auto;
+  }
+  .tools input:not([type="checkbox"]) {
+    flex: 0 1 200px;
+    min-width: 90px;
+    width: auto;
+  }
   .follow {
+    white-space: nowrap;
     gap: 4px;
     color: var(--muted);
     font-size: 0.9em;

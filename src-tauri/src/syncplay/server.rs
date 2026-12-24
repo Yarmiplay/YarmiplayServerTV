@@ -570,7 +570,7 @@ async fn read_line<R: AsyncRead + Unpin>(
     match voice::read_record(reader).await? {
         None => Ok(None),
         Some(voice::Record::Voice(_)) => {
-            error!("voice relay received a frame where a Syncplay JSON message was required");
+            debug!("voice relay received a frame where a Syncplay JSON message was required");
             Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "voice frame is not a Syncplay JSON message",
@@ -588,7 +588,8 @@ async fn read_line<R: AsyncRead + Unpin>(
 
 fn relay_voice(shared: &Shared, id: ConnId, tx: &UnboundedSender<Out>, packet: &[u8]) {
     let Some(hub) = shared.ext.voice.lock().clone() else {
-        error!(
+        // One line per frame: a client that keeps sending would fill the log.
+        debug!(
             "voice relay received a frame but voice is disabled ({})",
             voice::DISABLED_MESSAGE
         );
@@ -849,7 +850,7 @@ async fn run_session<S>(
                 Ok(None) => break,
                 Ok(Some(voice::Record::Voice(pkt))) => {
                     if !logged {
-                        error!(
+                        debug!(
                             %peer,
                             "voice relay received a frame before login on the Syncplay connection"
                         );
