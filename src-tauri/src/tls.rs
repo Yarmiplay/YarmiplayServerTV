@@ -95,6 +95,23 @@ pub struct TlsStatus {
     /// The LAN name, when set, and the LAN address DuckDNS has for it.
     pub lan_host: Option<String>,
     pub lan_ip: Option<String>,
+    #[serde(skip)]
+    problems: Problems,
+}
+
+/// What is wrong now, by what it is about, so one success only clears its own.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Problems {
+    certificate: Option<String>,
+    address: Option<String>,
+    lan: Option<String>,
+}
+
+impl Problems {
+    fn first(&self) -> Option<String> {
+        let p = self.certificate.as_ref().or(self.address.as_ref());
+        p.or(self.lan.as_ref()).cloned()
+    }
 }
 
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
@@ -246,6 +263,7 @@ impl TlsManager {
             s.renew_at = Some(b.not_before + (b.not_after - b.not_before) / 2);
             s.staging = b.staging;
         }
+        s.error = s.problems.first().filter(|_| s.phase != "issuing");
     }
 
     fn install(&self, cert: &IssuedCert, staging: bool) -> Result<bool, String> {
@@ -302,14 +320,14 @@ impl TlsManager {
             let now = acme::unix_now();
             let due = force
                 || (now >= retry_at
-                    && self.current().is_none_or(|b| {
+                    && (failed || self.current().is_none_or(|b| {
                         acme::needs_renewal(b.not_before, b.not_after, now)
                             || !acme::names_covered(&b.names, &wanted_names)
-                    }));
+                    })));
             if due {
                 self.set_status(|s| {
                     s.phase = "issuing";
-                    s.error = None;
+                    s.problems.certificate = None;
                 });
                 notify();
                 match acme::load_or_issue_with_error(&opts, force).await {
@@ -322,13 +340,13 @@ impl TlsManager {
                                 failed = true;
                                 self.set_status(|s| {
                                     s.phase = "ready";
-                                    s.error = Some(e);
+                                    s.problems.certificate = Some(e);
                                 });
                             } else {
                                 failed = false;
                                 self.set_status(|s| {
                                     s.phase = "ready";
-                                    s.error = None;
+                                    s.problems.certificate = None;
                                 });
                             }
                         }
@@ -337,7 +355,7 @@ impl TlsManager {
                             failed = true;
                             self.set_status(|s| {
                                 s.phase = "error";
-                                s.error = Some(e);
+                                s.problems.certificate = Some(e);
                             });
                         }
                     },
@@ -347,7 +365,7 @@ impl TlsManager {
                         let has_cert = self.current().is_some();
                         self.set_status(|s| {
                             s.phase = if has_cert { "ready" } else { "error" };
-                            s.error = Some(e);
+                            s.problems.certificate = Some(e);
                         });
                     }
                 }
@@ -402,16 +420,15 @@ impl TlsManager {
         }
         match acme::duckdns_set_ip(opts.duckdns_api(), lan, Some(IpAddr::V4(now)), None).await {
             Ok(recorded) => {
-                self.set_status(|s| s.lan_ip = recorded.ip.map(|i| i.to_string()));
+                self.set_status(|s| {
+                    s.lan_ip = recorded.ip.map(|i| i.to_string());
+                    s.problems.lan = None;
+                });
                 Some(now)
             }
             Err(e) => {
                 warn!(error = %e, "DuckDNS LAN address update failed");
-                self.set_status(|s| {
-                    if s.phase != "issuing" {
-                        s.error = Some(format!("LAN name: {e}"));
-                    }
-                });
+                self.set_status(|s| s.problems.lan = Some(format!("LAN name: {e}")));
                 last
             }
         }
@@ -432,11 +449,7 @@ impl TlsManager {
                 return self.set_status(|s| {
                     s.duckdns_ip = v4;
                     s.duckdns_ipv6 = v6;
-                    if missing && s.phase != "issuing" && s.error.is_none() {
-                        s.error = Some(unresolved);
-                    } else if !missing && s.error.as_deref() == Some(unresolved.as_str()) {
-                        s.error = None;
-                    }
+                    s.problems.address = missing.then_some(unresolved);
                 });
             }
         };
@@ -449,14 +462,11 @@ impl TlsManager {
             Ok(recorded) => self.set_status(|s| {
                 s.duckdns_ip = recorded.ip.map(|i| i.to_string());
                 s.duckdns_ipv6 = recorded.ipv6.map(|i| i.to_string());
+                s.problems.address = None;
             }),
             Err(e) => {
                 warn!(error = %e, "DuckDNS address update failed");
-                self.set_status(|s| {
-                    if s.phase != "issuing" {
-                        s.error = Some(e);
-                    }
-                });
+                self.set_status(|s| s.problems.address = Some(e));
             }
         }
     }
@@ -473,5 +483,28 @@ mod tests {
         let cert = params.self_signed(&key).unwrap();
         assert!(server_config(&cert.pem(), &key.serialize_pem()).is_ok());
         assert!(server_config("", &key.serialize_pem()).is_err());
+    }
+
+    #[test]
+    fn a_problem_goes_when_its_own_cause_does() {
+        let tls = TlsManager::new(PathBuf::new());
+        let error = || tls.status().error;
+        tls.set_status(|s| {
+            s.phase = "issuing";
+            s.problems.address = Some("dns".into());
+        });
+        assert_eq!(error(), None, "not while a certificate is on its way");
+        tls.set_status(|s| {
+            s.phase = "ready";
+            s.problems.certificate = Some("renewal".into());
+        });
+        assert_eq!(error().as_deref(), Some("renewal"));
+        tls.set_status(|s| s.problems.address = None);
+        assert_eq!(error().as_deref(), Some("renewal"), "a working address says nothing about it");
+        tls.set_status(|s| s.problems.lan = Some("lan".into()));
+        tls.set_status(|s| s.problems.certificate = None);
+        assert_eq!(error().as_deref(), Some("lan"));
+        tls.set_status(|s| s.problems.lan = None);
+        assert_eq!(error(), None);
     }
 }

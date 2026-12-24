@@ -147,12 +147,15 @@ impl UpnpManager {
         self.status.read().clone()
     }
 
+    /// The router's address on the internet. `None` when it only has a private
+    /// one (another router or the provider's NAT is in front of it).
     pub fn external_ip(&self) -> Option<IpAddr> {
         self.status
             .read()
             .external_ip
             .as_deref()
             .and_then(|s| s.parse().ok())
+            .filter(|ip| !matches!(ip, IpAddr::V4(v4) if is_private_or_cgnat(*v4)))
     }
 
     /// Make the router's mappings match `desired` ((protocol, port) -> label). With an
@@ -219,10 +222,13 @@ impl UpnpManager {
             .collect();
         for (proto, port) in stale {
             match delete_mapping_with(&client, &gateway, proto, port).await {
-                Ok(()) => info!(?proto, port, "UPnP mapping removed"),
+                Ok(()) => {
+                    info!(?proto, port, "UPnP mapping removed");
+                    inner.owned.remove(&(proto, port));
+                }
+                // Still ours, so the next check tries again.
                 Err(e) => warn!(?proto, port, error = %e, "UPnP mapping removal failed"),
             }
-            inner.owned.remove(&(proto, port));
         }
 
         let mut mappings = Vec::new();
@@ -304,7 +310,7 @@ impl UpnpManager {
             mappings,
             error: None,
         };
-        if !active {
+        if !active && inner.owned.is_empty() {
             inner.gateway = None;
         }
     }
@@ -792,6 +798,7 @@ pub fn is_private_or_cgnat(ip: Ipv4Addr) -> bool {
     let [a, b, ..] = ip.octets();
     ip.is_private()
         || ip.is_loopback()
+        || ip.is_unspecified()
         || ip.is_link_local()
         || (a == 100 && (64..128).contains(&b))
 }
@@ -886,6 +893,7 @@ mod tests {
         /// (internal client, description) of the current entry.
         entry: Option<(String, String)>,
         last_add_body: String,
+        refuse_delete: bool,
     }
 
     async fn fake_router(router: Arc<Mutex<FakeRouter>>) -> String {
@@ -915,6 +923,7 @@ mod tests {
                     Some((client, desc)) => (200, ok(&format!("<NewInternalClient>{client}</NewInternalClient><NewInternalPort>8999</NewInternalPort><NewPortMappingDescription>{desc}</NewPortMappingDescription>"))),
                     None => (500, fault(714)),
                 },
+                "DeletePortMapping" if r.refuse_delete => (500, fault(501)),
                 "DeletePortMapping" => {
                     if r.entry.take().is_some() { (200, ok("")) } else { (500, fault(714)) }
                 }
@@ -1018,6 +1027,44 @@ mod tests {
             .lock()
             .last_add_body
             .contains("<NewProtocol>UDP</NewProtocol>"));
+    }
+
+    #[tokio::test]
+    async fn a_mapping_the_router_keeps_is_removed_later() {
+        let router = Arc::new(Mutex::new(FakeRouter::default()));
+        let base = fake_router(router.clone()).await;
+        let gw = resolve_gateway(
+            &http_client().unwrap(),
+            &format!("{base}/rootDesc.xml"),
+            Ipv4Addr::new(192, 168, 1, 77),
+        )
+        .await
+        .unwrap();
+        let m = UpnpManager::default();
+        m.inner.lock().await.gateway = Some(gw);
+        m.reconcile(BTreeMap::from([((MapProto::Tcp, 8999), "Syncplay".to_string())])).await;
+        assert!(router.lock().entry.is_some());
+
+        router.lock().refuse_delete = true;
+        m.reconcile(BTreeMap::new()).await;
+        assert!(router.lock().entry.is_some());
+        router.lock().refuse_delete = false;
+        m.reconcile(BTreeMap::new()).await;
+        assert!(router.lock().entry.is_none(), "tried again");
+        assert!(m.inner.lock().await.owned.is_empty());
+    }
+
+    #[test]
+    fn a_private_router_address_is_not_the_public_one() {
+        let m = UpnpManager::default();
+        let with = |ip: &str| {
+            m.status.write().external_ip = Some(ip.into());
+            m.external_ip().map(|ip| ip.to_string())
+        };
+        assert_eq!(with("203.0.113.7").as_deref(), Some("203.0.113.7"));
+        assert_eq!(with("100.72.1.2"), None);
+        assert_eq!(with("192.168.0.10"), None);
+        assert_eq!(with("0.0.0.0"), None);
     }
 
     #[tokio::test]
