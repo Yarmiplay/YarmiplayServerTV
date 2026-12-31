@@ -25,7 +25,8 @@ yarmi_after_banner:
   ; Full uninstall only. An /UPDATE pass must keep the Run value so the
   ; following install can rewrite it to the new folder.
   StrCmp $UpdateMode 1 yarmi_keep_autostart_on_update
-  Call YarmiRemoveAutostart
+  ; NSIS uninstall sections can only call functions whose names start with un.
+  Call un.YarmiRemoveAutostart
 yarmi_keep_autostart_on_update:
 !macroend
 
@@ -42,7 +43,7 @@ yarmi_refresh_hklm:
 yarmi_refresh_done:
 FunctionEnd
 
-Function YarmiRemoveAutostart
+Function un.YarmiRemoveAutostart
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
   DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"

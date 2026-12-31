@@ -335,7 +335,9 @@ mod tests {
         assert!(hooks.contains("YarmiRefreshAutostart"));
         assert!(hooks.contains("--minimized"));
         assert!(hooks.contains("NSIS_HOOK_POSTUNINSTALL"));
-        assert!(hooks.contains("YarmiRemoveAutostart"));
+        assert!(hooks.contains("Function un.YarmiRemoveAutostart"));
+        assert!(hooks.contains("Call un.YarmiRemoveAutostart"));
+        assert!(!hooks.contains("Call YarmiRemoveAutostart"));
         assert!(hooks.contains(r"Software\Microsoft\Windows\CurrentVersion\Run"));
         // Refresh must not create a value that was not already there.
         assert!(hooks.contains("ReadRegStr"));
