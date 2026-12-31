@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI uninstall must drop the Start with Windows entry. The app writes that
+  value itself; the installer never creates it. A major upgrade sets
+  UPGRADINGPRODUCTCODE, and the custom action is skipped so the upgraded
+  copy keeps the setting. The first launch rewrites the command if the
+  install folder changed.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Component Id="YarmiAutostartCleanup" Guid="8f3c1a72-6b4e-4d91-9a27-5c8e0b1d4f63" Directory="TARGETDIR">
+      <RegistryValue Root="HKCU" Key="Software\Yarmiplay\YarmiplayServerTV" Name="AutostartCleanup" Type="integer" Value="1" KeyPath="yes" />
+      <Condition>NOT UPGRADINGPRODUCTCODE</Condition>
+    </Component>
+    <CustomAction
+      Id="YarmiRemoveAutostart"
+      Directory="TARGETDIR"
+      ExeCommand="cmd.exe /C &quot;reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v YarmiplayServerTV /f &amp; reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run /v YarmiplayServerTV /f&quot;"
+      Execute="deferred"
+      Impersonate="yes"
+      Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="YarmiRemoveAutostart" Before="InstallFinalize">
+        REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE
+      </Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>

@@ -18,7 +18,40 @@ yarmi_after_banner:
 
 !macro NSIS_HOOK_POSTINSTALL
   Call YarmiHideBanner
+  ; Keep an existing Start with Windows entry pointed at this install. Do not
+  ; create one: a missing value means the user left the setting off. Do not
+  ; touch StartupApproved, so a Task Manager disable stays disabled.
+  Call YarmiRefreshAutostart
 !macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ; Full uninstall only. An /UPDATE pass must keep the Run value so the
+  ; following install can rewrite it to the new folder.
+  StrCmp $UpdateMode 1 yarmi_keep_autostart_on_update
+  ; Uninstall-section calls must use an un. function. A plain Call fails makensis.
+  Call un.YarmiRemoveAutostart
+yarmi_keep_autostart_on_update:
+!macroend
+
+; If HKCU or HKLM already has our Run value, rewrite it to this install's exe.
+Function YarmiRefreshAutostart
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  StrCmp $0 "" yarmi_refresh_hklm
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --minimized'
+yarmi_refresh_hklm:
+  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  StrCmp $0 "" yarmi_refresh_done
+  ClearErrors
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --minimized'
+yarmi_refresh_done:
+FunctionEnd
+
+Function un.YarmiRemoveAutostart
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
+FunctionEnd
 
 ; One UAC prompt: msiexec elevates itself to remove a per-machine MSI from 1.9.x.
 ; The product code comes back in $1. Nothing under AppData is removed.

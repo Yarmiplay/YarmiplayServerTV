@@ -139,6 +139,7 @@ pub fn run() {
                 web::publish("log", line);
             }));
 
+            autostart::heal_on_launch(&handle);
             tray::create(&handle)?;
 
             let status_state = state.clone();
