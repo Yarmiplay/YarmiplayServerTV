@@ -5,11 +5,16 @@
 Var YarmiBanner
 Var YarmiBitmap
 
+; Captured at include time. Inside a macro, ${__FILEDIR__} is the generated script's folder.
+!define HOOK_FILE_DIR "${__FILEDIR__}"
+
 !macro NSIS_HOOK_PREINSTALL
   StrCpy $YarmiBanner 0
   StrCpy $YarmiBitmap 0
   ; Silent installs (the updater passes /S) have no wizard page. Show a small window instead.
   IfSilent 0 yarmi_after_banner
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\comfyplay-installer-progress.bmp "${HOOK_FILE_DIR}\installer-progress.bmp"
   Call YarmiShowBanner
 yarmi_after_banner:
 !macroend
@@ -50,32 +55,13 @@ Function un.YarmiRemoveAutostart
   DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
 FunctionEnd
 
-; Lilac window: background #101426, text #F5F0FC, bar #B98BE6.
-; Drawn into a bitmap. A one-shot DrawText on the window itself is erased on the next paint.
+; Overlap 4 banner: installer-progress.bmp, 440x150. The bitmap is what the
+; static control repaints; a one-shot DrawText on the window itself is erased.
 Function YarmiShowBanner
-  System::Call 'user32::GetDC(i 0) i.r6'
-  IntCmp $6 0 yarmi_banner_done
-  System::Call 'gdi32::CreateCompatibleDC(i r6) i.r7'
-  System::Call 'gdi32::CreateCompatibleBitmap(i r6, i 440, i 150) i.s'
+  ; LR_LOADFROMFILE | LR_CREATEDIBSECTION. The BMP is extracted beside the hook.
+  System::Call 'user32::LoadImage(i 0, t "$PLUGINSDIR\comfyplay-installer-progress.bmp", i 0, i 440, i 150, i 0x2010) i.s'
   Pop $YarmiBitmap
-  System::Call 'gdi32::SelectObject(i r7, i $YarmiBitmap) i.r9'
-  System::Call 'user32::ReleaseDC(i 0, i r6)'
-  ; COLORREF is 0x00BBGGRR. #101426 -> 0x00261410, #F5F0FC -> 0x00FCF0F5, #B98BE6 -> 0x00E68BB9.
-  System::Call '*(i 0, i 0, i 440, i 150) p.r5'
-  System::Call 'gdi32::CreateSolidBrush(i 0x00261410) i.r3'
-  System::Call 'user32::FillRect(i r7, p r5, i r3)'
-  System::Call 'gdi32::DeleteObject(i r3)'
-  System::Call 'gdi32::SetBkMode(i r7, i 1)'
-  System::Call 'gdi32::SetTextColor(i r7, i 0x00FCF0F5)'
-  System::Call 'user32::DrawText(i r7, t "Installing Comfyplay Server...", i -1, p r5, i 0x25)'
-  System::Call 'gdi32::CreateSolidBrush(i 0x00E68BB9) i.r3'
-  System::Call '*(i 24, i 118, i 416, i 126) p.r4'
-  System::Call 'user32::FillRect(i r7, p r4, i r3)'
-  System::Call 'gdi32::DeleteObject(i r3)'
-  System::Call 'gdi32::SelectObject(i r7, i r9)'
-  System::Call 'gdi32::DeleteDC(i r7)'
-  System::Free $r5
-  System::Free $r4
+  IntCmp $YarmiBitmap 0 yarmi_banner_done
   ; WS_EX_TOPMOST|WS_EX_TOOLWINDOW, and WS_POPUP|WS_VISIBLE|WS_BORDER|SS_BITMAP.
   System::Call 'user32::CreateWindowEx(i 0x88, t "Static", t "", i 0x9080000E, i 0, i 0, i 440, i 150, i 0, i 0, i 0, i 0) i.s'
   Pop $YarmiBanner

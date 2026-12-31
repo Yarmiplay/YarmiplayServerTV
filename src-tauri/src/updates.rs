@@ -392,7 +392,11 @@ mod tests {
         assert!(!text.contains("6F3E2B1C-8D4A-4F7E-9B2C-5A1D3E7F9C42"));
         assert!(!text.contains("msiexec.exe /x"));
         assert!(!text.contains("YarmiRemoveMsi"));
-        assert!(text.contains("Installing Comfyplay Server..."));
+        assert!(text.contains("installer-progress.bmp"));
+        assert!(text.contains("comfyplay-installer-progress.bmp"));
+        assert!(!text.contains("#101426") && !text.contains("#B98BE6"));
+        let banner = include_str!("../windows/installer-progress.svg");
+        assert!(banner.contains("Installing Comfyplay Server"));
         let lower = text.to_ascii_lowercase();
         assert!(!lower.contains("rmdir") && !lower.contains("delete \"$appdata"));
     }

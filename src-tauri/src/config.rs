@@ -707,6 +707,12 @@ mod tests {
         assert!(classic_css.contains("#3da5f4"));
         let page = include_str!("../../ui/index.html");
         assert!(page.contains("comfyplay.theme"));
+        assert!(page.contains("logo.svg"));
+        let logo = include_str!("../../ui/src/assets/logo.svg");
+        assert!(logo.contains("id=\"server-front\""));
+        assert!(logo.contains("id=\"prism-top\""));
+        let site_logo = include_str!("../../assets/logo.svg");
+        assert_eq!(logo, site_logo);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         classic.save(&path).unwrap();
