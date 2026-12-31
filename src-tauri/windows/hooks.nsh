@@ -16,8 +16,38 @@ yarmi_after_banner:
 
 !macro NSIS_HOOK_POSTINSTALL
   Call YarmiHideBanner
-  ; Do not write a Run key. Start with system stays off until the user turns it on.
+  ; Do not create a Run key. If one already exists, point it at this install.
+  ; Do not touch StartupApproved, so a Task Manager disable stays disabled.
+  Call YarmiRefreshAutostart
 !macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ; Full uninstall only. An /UPDATE pass must keep the Run value so the
+  ; following install can rewrite it to the new folder.
+  StrCmp $UpdateMode 1 yarmi_keep_autostart_on_update
+  Call YarmiRemoveAutostart
+yarmi_keep_autostart_on_update:
+!macroend
+
+; If HKCU or HKLM already has our Run value, rewrite it to this install's exe.
+Function YarmiRefreshAutostart
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  StrCmp $0 "" yarmi_refresh_hklm
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --minimized'
+yarmi_refresh_hklm:
+  ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  StrCmp $0 "" yarmi_refresh_done
+  ClearErrors
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}" '"$INSTDIR\${MAINBINARYNAME}.exe" --minimized'
+yarmi_refresh_done:
+FunctionEnd
+
+Function YarmiRemoveAutostart
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
+FunctionEnd
 
 ; Lilac window: background #101426, text #F5F0FC, bar #B98BE6.
 ; Drawn into a bitmap. A one-shot DrawText on the window itself is erased on the next paint.

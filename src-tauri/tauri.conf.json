@@ -58,7 +58,9 @@
     ],
     "windows": {
       "wix": {
-        "upgradeCode": "ce665e25-f476-466a-8a08-e78320ba60fe"
+        "upgradeCode": "ce665e25-f476-466a-8a08-e78320ba60fe",
+        "fragmentPaths": ["./windows/autostart.wxs"],
+        "componentRefs": ["YarmiAutostartCleanup"]
       },
       "nsis": {
         "installMode": "currentUser",
