@@ -62,6 +62,35 @@ mod tests {
             .map(str::trim)
             .collect();
         assert_eq!(declared, [entry.as_str()]);
+        assert_eq!(entry, "Comfyplay Server.desktop");
+    }
+
+    /// Side-by-side with YarmiplayServerTV: different product, identifier,
+    /// binary and MSI upgrade code, and the NSIS hooks must not uninstall it.
+    #[test]
+    fn test_build_installs_beside_yarmiplay_servertv() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["productName"], "Comfyplay Server");
+        assert_eq!(conf["identifier"], "com.comfyplay.server");
+        assert_eq!(conf["mainBinaryName"], "comfyplayserver");
+        assert_eq!(
+            conf["bundle"]["windows"]["wix"]["upgradeCode"],
+            "ce665e25-f476-466a-8a08-e78320ba60fe"
+        );
+        assert_ne!(
+            conf["bundle"]["windows"]["wix"]["upgradeCode"],
+            "6f3e2b1c-8d4a-4f7e-9b2c-5a1d3e7f9c42"
+        );
+        let hooks = include_str!("../windows/hooks.nsh");
+        assert!(hooks.contains("Installing Comfyplay Server..."));
+        assert!(!hooks.contains("YarmiRemoveMsi"));
+        assert!(!hooks.contains("6F3E2B1C-8D4A-4F7E-9B2C-5A1D3E7F9C42"));
+        assert!(crate::updates::TEST_BUILD);
+        assert!(!crate::updates::supported() || tauri::is_dev());
+        assert!(!hooks.to_ascii_lowercase().contains("currentversion\\run"));
+        // The autostart plugin names the Windows Run value after productName.
+        assert_ne!(conf["productName"], "YarmiplayServerTV");
     }
 }
 
@@ -93,7 +122,7 @@ mod startup_task {
                 .and_then(|op| op.join())
                 .map_err(|e| format!("startup task: {e}"))?;
             if state == StartupTaskState::DisabledByUser {
-                return Err("Start with system was switched off in Task Manager. Switch YarmiplayServerTV on under Startup apps there".into());
+                return Err("Start with system was switched off in Task Manager. Switch Comfyplay Server on under Startup apps there".into());
             }
             if state == StartupTaskState::DisabledByPolicy {
                 return Err(

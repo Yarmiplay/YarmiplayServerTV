@@ -134,7 +134,7 @@ pub async fn ensure(root: &Path, progress: ProgressFn) -> Result<Installed, Stri
         return Ok(i);
     }
     if built_in() {
-        return Err("Jellyfin is missing from the app package; reinstall YarmiplayServerTV".into());
+        return Err("Jellyfin is missing from the app package; reinstall Comfyplay Server".into());
     }
     let m = manifest();
     let key = platform_key();

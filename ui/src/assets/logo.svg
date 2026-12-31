@@ -1,84 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="7 7 94 94">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <title>Comfyplay Server</title>
   <defs>
-    <linearGradient id="tile" x1="20%" y1="0%" x2="80%" y2="100%">
-      <stop offset="0%" stop-color="#1B2B43"/>
-      <stop offset="45%" stop-color="#101B2B"/>
-      <stop offset="100%" stop-color="#080D16"/>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#081329"/>
+      <stop offset="1" stop-color="#071127"/>
     </linearGradient>
-    <linearGradient id="rim" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#70A8DB" stop-opacity="0.35"/>
-      <stop offset="25%" stop-color="#2D527C" stop-opacity="0.15"/>
-      <stop offset="100%" stop-color="#0E1E33" stop-opacity="0.05"/>
+    <linearGradient id="facet-top" x1="462" y1="330" x2="700" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#86E0FF"/>
+      <stop offset="1" stop-color="#56CCFE"/>
     </linearGradient>
-    <linearGradient id="top" x1="32" y1="19" x2="70" y2="32" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#E7FBFF"/>
-      <stop offset="42%" stop-color="#9BE4FB"/>
-      <stop offset="100%" stop-color="#5EC8F6"/>
+    <linearGradient id="facet-left" x1="465" y1="331" x2="465" y2="665" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5EC0FD"/>
+      <stop offset="1" stop-color="#2C9FF7"/>
     </linearGradient>
-    <linearGradient id="front" x1="37" y1="32" x2="37" y2="86" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3CB6F8"/>
-      <stop offset="55%" stop-color="#1494EA"/>
-      <stop offset="100%" stop-color="#0B74D4"/>
+    <linearGradient id="facet-bottom" x1="500" y1="540" x2="700" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0875DC"/>
+      <stop offset="1" stop-color="#2696F4"/>
     </linearGradient>
-    <linearGradient id="side" x1="56" y1="19" x2="70" y2="86" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1C86DC"/>
-      <stop offset="100%" stop-color="#084E9E"/>
-    </linearGradient>
-    <linearGradient id="facet-top" x1="0%" y1="0%" x2="100%" y2="50%">
-      <stop offset="0%" stop-color="#A5F3FC"/>
-      <stop offset="35%" stop-color="#67E8F9"/>
-      <stop offset="100%" stop-color="#38BDF8"/>
-    </linearGradient>
-    <linearGradient id="facet-spine" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="50%" stop-color="#0EA5E9"/>
-      <stop offset="100%" stop-color="#0284C7"/>
-    </linearGradient>
-    <linearGradient id="facet-bot" x1="50%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#0284C7"/>
-      <stop offset="50%" stop-color="#0369A1"/>
-      <stop offset="100%" stop-color="#075985"/>
-    </linearGradient>
-    <clipPath id="tile-clip">
-      <rect x="7" y="7" width="94" height="94" rx="22"/>
+    <clipPath id="icon-clip">
+      <rect width="1024" height="1024" rx="210" ry="210"/>
     </clipPath>
+    <clipPath id="ring-clip">
+      <path d="M 784.605,270.58 C 746.593,217.635 686.972,180.1 622.095,165.422 C 557.217,150.744 487.496,158.57 426.667,185.446 C 365.838,212.323 313.955,257.883 278.685,313.473 C 243.415,369.062 224.657,434.523 224.657,500 C 224.657,565.477 243.415,630.938 278.685,686.527 C 313.955,742.117 365.838,787.677 426.667,814.554 C 487.496,841.43 557.217,849.256 622.095,834.578 C 686.972,819.9 746.593,782.365 784.605,729.42 C 798.652,709.855 793.631,679.272 774.066,665.225 C 754.501,651.178 723.918,656.199 709.872,675.764 C 685.995,709.021 646.524,734.726 601.793,744.846 C 557.063,754.966 507.585,749.726 463.848,730.402 C 420.112,711.077 382.218,677.98 356.369,637.239 C 330.52,596.498 316.657,548.262 316.657,500 C 316.657,451.738 330.52,403.502 356.369,362.761 C 382.218,322.02 420.112,288.923 463.848,269.598 C 507.585,250.274 557.063,245.034 601.793,255.154 C 646.524,265.274 685.995,290.979 709.872,324.236 C 723.918,343.801 754.501,348.822 774.066,334.775 C 793.631,320.728 798.652,290.145 784.605,270.58 Z"/>
+    </clipPath>
+    <clipPath id="play-clip">
+      <path d="M 478.334,325.441 L 757,494 L 478.986,677.987 A 19,19 0 0 1 449.5,662.142 L 449.5,341.698 A 19,19 0 0 1 478.334,325.441 Z"/>
+    </clipPath>
+    <filter id="soft-shadow" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#020612" flood-opacity="0.38"/>
+    </filter>
+    <linearGradient id="server-top" x1="414" y1="310" x2="710" y2="378" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A6ECFF"/>
+      <stop offset="1" stop-color="#56CCFE"/>
+    </linearGradient>
+    <linearGradient id="server-front" x1="414" y1="378" x2="414" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5EC0FD"/>
+      <stop offset="1" stop-color="#2C9FF7"/>
+    </linearGradient>
+    <linearGradient id="server-side" x1="642" y1="310" x2="710" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2696F4"/>
+      <stop offset="1" stop-color="#0875DC"/>
+    </linearGradient>
   </defs>
 
-  <g clip-path="url(#tile-clip)">
-    <rect x="7" y="7" width="94" height="94" rx="22" fill="url(#tile)"/>
+  <g clip-path="url(#icon-clip)">
+    <rect width="1024" height="1024" rx="210" ry="210" fill="url(#background)"/>
 
-    <polygon points="56,32 70,19 70,73 56,86" fill="url(#side)"/>
-    <polygon points="18,32 32,19 70,19 56,32" fill="url(#top)"/>
-    <polygon points="18,32 56,32 56,86 18,86" fill="url(#front)"/>
-    <line x1="18" y1="32" x2="56" y2="32" stroke="#FFFFFF" stroke-width="0.55" stroke-opacity="0.55" stroke-linecap="round"/>
-    <line x1="56" y1="32" x2="70" y2="19" stroke="#FFFFFF" stroke-width="0.4" stroke-opacity="0.4" stroke-linecap="round"/>
-
-    <g fill="#071422">
-      <rect x="23" y="40" width="26" height="8" rx="1.6"/>
-      <rect x="23" y="55" width="26" height="8" rx="1.6"/>
-      <rect x="23" y="70" width="26" height="8" rx="1.6"/>
-    </g>
-    <g fill="#1A3E62">
-      <rect x="26" y="43.2" width="11" height="1.6" rx="0.8"/>
-      <rect x="26" y="58.2" width="11" height="1.6" rx="0.8"/>
-      <rect x="26" y="73.2" width="11" height="1.6" rx="0.8"/>
-    </g>
-    <g fill="#F4FBFF">
-      <circle cx="45.2" cy="44" r="1.25"/>
-      <circle cx="45.2" cy="59" r="1.25"/>
-      <circle cx="45.2" cy="74" r="1.25"/>
+    <g id="mark" transform="matrix(1.126856891 0 0 1.126856891 -61.156289 -51.428446)">
+    <g id="ring" filter="url(#soft-shadow)">
+      <path d="M 784.605,270.58 C 746.593,217.635 686.972,180.1 622.095,165.422 C 557.217,150.744 487.496,158.57 426.667,185.446 C 365.838,212.323 313.955,257.883 278.685,313.473 C 243.415,369.062 224.657,434.523 224.657,500 C 224.657,565.477 243.415,630.938 278.685,686.527 C 313.955,742.117 365.838,787.677 426.667,814.554 C 487.496,841.43 557.217,849.256 622.095,834.578 C 686.972,819.9 746.593,782.365 784.605,729.42 C 798.652,709.855 793.631,679.272 774.066,665.225 C 754.501,651.178 723.918,656.199 709.872,675.764 C 685.995,709.021 646.524,734.726 601.793,744.846 C 557.063,754.966 507.585,749.726 463.848,730.402 C 420.112,711.077 382.218,677.98 356.369,637.239 C 330.52,596.498 316.657,548.262 316.657,500 C 316.657,451.738 330.52,403.502 356.369,362.761 C 382.218,322.02 420.112,288.923 463.848,269.598 C 507.585,250.274 557.063,245.034 601.793,255.154 C 646.524,265.274 685.995,290.979 709.872,324.236 C 723.918,343.801 754.501,348.822 774.066,334.775 C 793.631,320.728 798.652,290.145 784.605,270.58 Z" fill="#906ACF"/>
+      <g clip-path="url(#ring-clip)">
+        <path id="ring-bottom" d="M 568,500 L 1268,500 L 829.28,1149.409 L 63.05,984.794 Z" fill="#674AB8"/>
+        <path id="ring-top" d="M 568,500 L 63.05,15.206 L 829.28,-149.409 L 1268,500 Z" fill="#B98BE6"/>
+      </g>
     </g>
 
-    <!-- YarmiplayTV play prism, scaled down and set at the lower right -->
-    <g transform="translate(93 78) scale(0.032995) translate(-903 -512)">
-      <polygon points="460,512 903,512 263,906" fill="url(#facet-bot)"/>
-      <polygon points="263,118 460,512 263,906" fill="url(#facet-spine)"/>
-      <polygon points="263,118 903,512 460,512" fill="url(#facet-top)"/>
-      <line x1="460" y1="512" x2="903" y2="512" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="12" stroke-linecap="round"/>
-      <line x1="263" y1="118" x2="460" y2="512" stroke="#FFFFFF" stroke-opacity="0.6" stroke-width="10" stroke-linecap="round"/>
-      <line x1="263" y1="906" x2="460" y2="512" stroke="#38BDF8" stroke-opacity="0.5" stroke-width="8" stroke-linecap="round"/>
+<g id="server-inner" transform="translate(540 500) scale(.86) translate(-574 -496)">
+    <g id="server" filter="url(#soft-shadow)">
+      <polygon points="414,378 482,310 710,310 642,378" fill="url(#server-top)"/>
+      <polygon points="642,378 710,310 710,622 642,690" fill="url(#server-side)"/>
+      <path d="M 414,378 H 642 V 690 H 426 Q 414,690 414,678 V 378 Z" fill="url(#server-front)"/>
+      <g fill="#071422">
+        <rect x="436" y="407" width="184" height="68" rx="12"/>
+        <rect x="436" y="500" width="184" height="68" rx="12"/>
+        <rect x="436" y="593" width="184" height="68" rx="12"/>
+      </g>
+      <g fill="#285B83">
+        <rect x="457" y="433" width="76" height="16" rx="8"/>
+        <rect x="457" y="526" width="76" height="16" rx="8"/>
+        <rect x="457" y="619" width="76" height="16" rx="8"/>
+      </g>
+      <g fill="#E6FAFF">
+        <circle cx="586" cy="441" r="14"/>
+        <circle cx="586" cy="534" r="14"/>
+        <circle cx="586" cy="627" r="14"/>
+      </g>
+    </g>
+    <g id="server-play-badge" transform="translate(650 526) scale(.39) translate(-449.5 -308)">
+    <g id="play" filter="url(#soft-shadow)">
+      <path d="M 478.334,325.441 L 757,494 L 478.986,677.987 A 19,19 0 0 1 449.5,662.142 L 449.5,341.698 A 19,19 0 0 1 478.334,325.441 Z" fill="#34A8F9"/>
+      <g clip-path="url(#play-clip)">
+        <polygon id="play-top" points="449.5,308 757,494 549,496" fill="url(#facet-top)"/>
+        <polygon id="play-bottom" points="449.5,697.5 757,494 549,496" fill="url(#facet-bottom)"/>
+        <polygon id="play-left" points="449.5,308 549,496 449.5,697.5" fill="url(#facet-left)"/>
+      </g>
+    </g>
+    </g>
+</g>
     </g>
   </g>
-
-  <rect x="7.4" y="7.4" width="93.2" height="93.2" rx="21.6" fill="none" stroke="url(#rim)" stroke-width="0.8"/>
 </svg>

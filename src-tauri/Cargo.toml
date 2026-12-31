@@ -1,16 +1,23 @@
 [package]
 name = "yarmiplayservertv"
-version = "2.2.3"
+version = "2.3.0"
 description = "Host a Syncplay server and a Jellyfin server from your desktop"
 authors = ["Yarmiplay"]
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Yarmiplay/YarmiplayServerTV"
 edition = "2021"
 rust-version = "1.87"
+autobins = false
 
 [lib]
 name = "yarmiplayservertv_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+# Distinct from yarmiplayservertv.exe so this test build can sit next to an
+# installed YarmiplayServerTV without the NSIS setup closing the old process.
+[[bin]]
+name = "comfyplayserver"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -63,7 +63,7 @@
   <header>
     <h1>Dashboard</h1>
     <p class="muted">
-      Host a Syncplay server and a Jellyfin server, and share your Plex, for YarmiplayTV and other Syncplay clients.
+      Host a Syncplay server and a Jellyfin server, and share your Plex, for Comfyplay and other Syncplay clients.
     </p>
   </header>
 
@@ -103,7 +103,7 @@
         <h2>Jellyfin</h2>
         <span class="pill {jf.kind}">{jf.text}</span>
       </div>
-      <p class="sub">Your media library, streamed to YarmiplayTV.</p>
+      <p class="sub">Your media library, streamed to Comfyplay.</p>
       <Toggle
         label="Jellyfin server"
         hint={snap.jellyfin.installedVersion ? `Version ${snap.jellyfin.installedVersion}` : `Downloads Jellyfin ${snap.jellyfin.pinnedVersion} when switched on`}

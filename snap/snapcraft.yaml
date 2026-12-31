@@ -1,8 +1,8 @@
-# Snap of YarmiplayServerTV: the release's .deb (put at snap/local/yarmiplayservertv.deb before building; the
+# Snap of Comfyplay Server: the release's .deb (put at snap/local/yarmiplayservertv.deb before building; the
 # release workflow's snap job does) plus the pinned Jellyfin from src-tauri/jellyfin-manifest.json, so nothing
 # executable is downloaded at runtime. The version comes from src-tauri/tauri.conf.json.
 name: yarmiplayservertv
-title: YarmiplayServerTV
+title: Comfyplay Server
 base: core24
 adopt-info: yarmiplayservertv
 grade: stable
@@ -16,13 +16,13 @@ platforms:
 
 apps:
   yarmiplayservertv:
-    command: usr/bin/yarmiplayservertv
+    command: usr/bin/comfyplayserver
     extensions: [gnome]
     common-id: com.yarmiplay.servertv
     desktop: usr/share/applications/com.yarmiplay.servertv.desktop
     # The file the app's "Start with system" writes into $SNAP_USER_DATA/.config/autostart: the productName in
     # src-tauri/tauri.conf.json plus .desktop (a test in src-tauri/src/autostart.rs checks they match).
-    autostart: YarmiplayServerTV.desktop
+    autostart: Comfyplay Server.desktop
     plugs:
       - network
       - network-bind
@@ -53,6 +53,7 @@ parts:
     override-build: |
       craftctl default
       rm -f "$CRAFT_PART_INSTALL/usr/share/applications/YarmiplayServerTV.desktop"
+      rm -f "$CRAFT_PART_INSTALL/usr/share/applications/Comfyplay Server.desktop"
       rm -rf "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/256x256@2"
       install -Dm644 "$CRAFT_PROJECT_DIR/packaging/linux/com.yarmiplay.servertv.desktop" \
         "$CRAFT_PART_INSTALL/usr/share/applications/com.yarmiplay.servertv.desktop"

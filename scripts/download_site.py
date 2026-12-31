@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Builds the YarmiplayServerTV download page: what the app does, then one card per desktop OS, each with its
+Builds the Comfyplay Server download page: what the app does, then one card per desktop OS, each with its
 downloads and install steps.
 
   python scripts/download_site.py --dist dist --out _site [--version 0.1.0] [--site-url URL]
@@ -27,13 +27,15 @@ import shutil
 import sys
 from dataclasses import dataclass
 
-NAME = "YarmiplayServerTV"
+NAME = "Comfyplay Server"
+# Stable download filenames so existing links keep working.
+FILE_STEM = "YarmiplayServerTV"
 REPO_URL = "https://github.com/Yarmiplay/YarmiplayServerTV"
 CLIENT_URL = "https://tv.yarmiplay.com/"
 CLIENT_REPO = "https://github.com/Yarmiplay/YarmiplayTV"
 HOME_URL = "https://yarmiplay.com/"
 TITLE = f"{NAME}: host a Syncplay server and a Jellyfin server from your tray (Windows, macOS, Linux)"
-DESCRIPTION = ("Host a Syncplay server and a Jellyfin server for YarmiplayTV from your Windows, macOS or Linux "
+DESCRIPTION = ("Host a Syncplay server and a Jellyfin server for Comfyplay from your Windows, macOS or Linux "
                "computer. Watch videos in sync with friends. Free and open source.")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Store listings: the platform's main button, with its files as smaller links below.
@@ -94,17 +96,18 @@ WINDOWS_SIGNED = ("Get it from the Microsoft Store (Jellyfin built in, updated b
 PLATFORMS = [
     Platform("windows", "Windows", "Windows 10 or 11, 64-bit.", [
         WINDOWS_UNSIGNED,
-        "YarmiplayServerTV starts in the system tray. Click the tray icon to open the control panel.",
+        "Comfyplay Server starts in the system tray. Click the tray icon to open the control panel.",
     ], "Quit the app from the tray, then remove it in <b>Settings &gt; Apps</b>."),
     Platform("macos", "macOS", "macOS 11 or newer, Apple Silicon and Intel.", [
-        "Open the disk image and drag YarmiplayServerTV to Applications.",
+        "Open the disk image and drag Comfyplay Server to Applications.",
         "The app isn't notarized yet: the first time, right-click it in Applications and choose <b>Open</b>, "
         "then <b>Open</b> again. If macOS says the app is damaged, run "
-        "<code>xattr -cr /Applications/YarmiplayServerTV.app</code> in Terminal.",
+        "<code>xattr -cr '/Applications/Comfyplay Server.app'</code> in Terminal.",
     ], "Quit the app from the menu bar, then move it from Applications to the Trash."),
     Platform("linux", "Linux", "64-bit, with a desktop that shows tray icons.", [
         "Install the .deb with <code>sudo apt install ./YarmiplayServerTV.deb</code>, or mark the AppImage "
-        "executable (<code>chmod +x YarmiplayServerTV.AppImage</code>) and run it.",
+        "executable (<code>chmod +x YarmiplayServerTV.AppImage</code>) and run it. The download filenames stay "
+        "YarmiplayServerTV so existing links keep working.",
         "On GNOME, the AppIndicator extension is needed to see the tray icon.",
     ], "Quit the app from the tray, then <code>sudo apt remove yarmiplay-server-tv</code>, or delete the AppImage."),
 ]
@@ -193,7 +196,7 @@ def features():
     """What the server does, under the heading: (icon, title, text)."""
     return (
         ("groups", "A Syncplay server",
-         f"Rooms, passwords, chat, readiness and shared playlists, for YarmiplayTV and any Syncplay "
+         f"Rooms, passwords, chat, readiness and shared playlists, for Comfyplay and any Syncplay "
          f"{html.escape(syncplay_version())} client."),
         ("video_library", "Jellyfin, set up for you",
          "Downloaded and configured from the control panel, no setup wizard, and shared with the people in your "
@@ -223,8 +226,8 @@ ILLUSTRATION = (
     '<svg class="art" viewBox="0 0 560 400" role="img" '
     'aria-label="The control panel, with the Syncplay and Jellyfin servers running">'
     '<defs>'
-    '<radialGradient id="art-glow"><stop offset="0" stop-color="#3DA5F4" stop-opacity=".22"/>'
-    '<stop offset="1" stop-color="#3DA5F4" stop-opacity="0"/></radialGradient>'
+    '<radialGradient id="art-glow"><stop offset="0" stop-color="#B98BE6" stop-opacity=".22"/>'
+    '<stop offset="1" stop-color="#B98BE6" stop-opacity="0"/></radialGradient>'
     '<clipPath id="art-win"><rect x="10" y="30" width="470" height="320" rx="14"/></clipPath>'
     '<linearGradient id="art-p1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2D5F93"/>'
     '<stop offset="1" stop-color="#0F1C33"/></linearGradient>'
@@ -235,74 +238,74 @@ ILLUSTRATION = (
     '</defs>'
     '<ellipse cx="270" cy="200" rx="280" ry="200" fill="url(#art-glow)"/>'
     # The window.
-    '<rect x="10" y="30" width="470" height="320" rx="14" fill="#12161D"/>'
+    '<rect x="10" y="30" width="470" height="320" rx="14" fill="#1B1A33"/>'
     '<g clip-path="url(#art-win)">'
-    '<rect x="10" y="30" width="470" height="28" fill="#0A0D12"/>'
-    '<text x="44" y="48" font-size="10" fill="#9AA4B2">YarmiplayServerTV</text>'
+    '<rect x="10" y="30" width="470" height="28" fill="#100B20"/>'
+    '<text x="44" y="48" font-size="10" fill="#C4BAD8">Comfyplay Server</text>'
     '<image href="logo.svg" x="16" y="33" width="22" height="22"/>'
-    '<rect x="10" y="58" width="112" height="292" fill="#151A21"/>'
-    '<rect x="20" y="70" width="92" height="26" rx="7" fill="#212733"/>'
-    '<text x="30" y="87" font-size="10.5" font-weight="600" fill="#E8ECF2">Dashboard</text>'
-    '<text x="30" y="121" font-size="10.5" fill="#9AA4B2">Syncplay</text><circle cx="104" cy="117" r="3.5" fill="#4CC38A"/>'
-    '<text x="30" y="149" font-size="10.5" fill="#9AA4B2">Jellyfin</text><circle cx="104" cy="145" r="3.5" fill="#4CC38A"/>'
-    '<text x="30" y="177" font-size="10.5" fill="#9AA4B2">Network</text>'
-    '<text x="30" y="205" font-size="10.5" fill="#9AA4B2">Logs</text>'
-    '<text x="140" y="90" font-size="18" font-weight="700" fill="#E8ECF2">Dashboard</text>'
-    '<text x="140" y="108" font-size="9" fill="#9AA4B2">Your servers, running from the tray</text>'
+    '<rect x="10" y="58" width="112" height="292" fill="#1B1A33"/>'
+    '<rect x="20" y="70" width="92" height="26" rx="7" fill="#292343"/>'
+    '<text x="30" y="87" font-size="10.5" font-weight="600" fill="#F5F0FC">Dashboard</text>'
+    '<text x="30" y="121" font-size="10.5" fill="#C4BAD8">Syncplay</text><circle cx="104" cy="117" r="3.5" fill="#7EE0B0"/>'
+    '<text x="30" y="149" font-size="10.5" fill="#C4BAD8">Jellyfin</text><circle cx="104" cy="145" r="3.5" fill="#7EE0B0"/>'
+    '<text x="30" y="177" font-size="10.5" fill="#C4BAD8">Network</text>'
+    '<text x="30" y="205" font-size="10.5" fill="#C4BAD8">Logs</text>'
+    '<text x="140" y="90" font-size="18" font-weight="700" fill="#F5F0FC">Dashboard</text>'
+    '<text x="140" y="108" font-size="9" fill="#C4BAD8">Your servers, running from the tray</text>'
     # Syncplay.
-    '<rect x="140" y="122" width="160" height="210" rx="12" fill="#171B22" stroke="#262C36"/>'
-    '<text x="154" y="146" font-size="12" font-weight="700" fill="#E8ECF2">Syncplay</text>'
-    '<rect x="234" y="134" width="56" height="18" rx="9" fill="#173327"/><circle cx="244" cy="143" r="3" fill="#4CC38A"/>'
-    '<text x="251" y="146.5" font-size="8.5" font-weight="600" fill="#4CC38A">Running</text>'
-    '<text x="154" y="174" font-size="10" font-weight="600" fill="#E8ECF2">Syncplay server</text>'
-    '<text x="154" y="187" font-size="8.5" fill="#9AA4B2">Port 8999</text>'
-    '<rect x="258" y="170" width="30" height="16" rx="8" fill="#3DA5F4"/><circle cx="280" cy="178" r="6" fill="#0A0D12"/>'
-    '<text x="154" y="210" font-size="8.5" fill="#9AA4B2">Over the internet</text>'
-    '<rect x="154" y="217" width="134" height="22" rx="5" fill="#0E1116"/>'
-    '<text x="162" y="231.5" font-size="8.5" font-family="ui-monospace,Consolas,monospace" fill="#E8ECF2">'
+    '<rect x="140" y="122" width="160" height="210" rx="12" fill="#1B1A33" stroke="#43395F"/>'
+    '<text x="154" y="146" font-size="12" font-weight="700" fill="#F5F0FC">Syncplay</text>'
+    '<rect x="234" y="134" width="56" height="18" rx="9" fill="#1A3A32"/><circle cx="244" cy="143" r="3" fill="#7EE0B0"/>'
+    '<text x="251" y="146.5" font-size="8.5" font-weight="600" fill="#7EE0B0">Running</text>'
+    '<text x="154" y="174" font-size="10" font-weight="600" fill="#F5F0FC">Syncplay server</text>'
+    '<text x="154" y="187" font-size="8.5" fill="#C4BAD8">Port 8999</text>'
+    '<rect x="258" y="170" width="30" height="16" rx="8" fill="#B98BE6"/><circle cx="280" cy="178" r="6" fill="#100B20"/>'
+    '<text x="154" y="210" font-size="8.5" fill="#C4BAD8">Over the internet</text>'
+    '<rect x="154" y="217" width="134" height="22" rx="5" fill="#101426"/>'
+    '<text x="162" y="231.5" font-size="8.5" font-family="ui-monospace,Consolas,monospace" fill="#F5F0FC">'
     'myhome.duckdns.org</text>'
-    '<text x="154" y="262" font-size="8.5" fill="#9AA4B2">Rooms</text>'
-    '<circle cx="164" cy="285" r="9" fill="#3DA5F4" stroke="#171B22" stroke-width="2"/>'
-    '<circle cx="177" cy="285" r="9" fill="#F0A868" stroke="#171B22" stroke-width="2"/>'
-    '<circle cx="190" cy="285" r="9" fill="#4CC38A" stroke="#171B22" stroke-width="2"/>'
-    '<text x="206" y="283" font-size="9.5" font-weight="600" fill="#E8ECF2">Movie night</text>'
-    '<text x="206" y="295" font-size="8" fill="#9AA4B2">3 watching</text>'
+    '<text x="154" y="262" font-size="8.5" fill="#C4BAD8">Rooms</text>'
+    '<circle cx="164" cy="285" r="9" fill="#B98BE6" stroke="#1B1A33" stroke-width="2"/>'
+    '<circle cx="177" cy="285" r="9" fill="#F0A868" stroke="#1B1A33" stroke-width="2"/>'
+    '<circle cx="190" cy="285" r="9" fill="#7EE0B0" stroke="#1B1A33" stroke-width="2"/>'
+    '<text x="206" y="283" font-size="9.5" font-weight="600" fill="#F5F0FC">Movie night</text>'
+    '<text x="206" y="295" font-size="8" fill="#C4BAD8">3 watching</text>'
     # Jellyfin.
-    '<rect x="310" y="122" width="160" height="210" rx="12" fill="#171B22" stroke="#262C36"/>'
-    '<text x="324" y="146" font-size="12" font-weight="700" fill="#E8ECF2">Jellyfin</text>'
-    '<rect x="404" y="134" width="56" height="18" rx="9" fill="#173327"/><circle cx="414" cy="143" r="3" fill="#4CC38A"/>'
-    '<text x="421" y="146.5" font-size="8.5" font-weight="600" fill="#4CC38A">Running</text>'
-    '<text x="324" y="174" font-size="10" font-weight="600" fill="#E8ECF2">Jellyfin server</text>'
-    '<text x="324" y="187" font-size="8.5" fill="#9AA4B2">Shared with your rooms</text>'
-    '<rect x="428" y="170" width="30" height="16" rx="8" fill="#3DA5F4"/><circle cx="450" cy="178" r="6" fill="#0A0D12"/>'
-    '<text x="324" y="210" font-size="8.5" fill="#9AA4B2">Libraries</text>'
+    '<rect x="310" y="122" width="160" height="210" rx="12" fill="#1B1A33" stroke="#43395F"/>'
+    '<text x="324" y="146" font-size="12" font-weight="700" fill="#F5F0FC">Jellyfin</text>'
+    '<rect x="404" y="134" width="56" height="18" rx="9" fill="#1A3A32"/><circle cx="414" cy="143" r="3" fill="#7EE0B0"/>'
+    '<text x="421" y="146.5" font-size="8.5" font-weight="600" fill="#7EE0B0">Running</text>'
+    '<text x="324" y="174" font-size="10" font-weight="600" fill="#F5F0FC">Jellyfin server</text>'
+    '<text x="324" y="187" font-size="8.5" fill="#C4BAD8">Shared with your rooms</text>'
+    '<rect x="428" y="170" width="30" height="16" rx="8" fill="#B98BE6"/><circle cx="450" cy="178" r="6" fill="#100B20"/>'
+    '<text x="324" y="210" font-size="8.5" fill="#C4BAD8">Libraries</text>'
     '<rect x="324" y="217" width="40" height="58" rx="5" fill="url(#art-p1)"/>'
     '<rect x="370" y="217" width="40" height="58" rx="5" fill="url(#art-p2)"/>'
     '<rect x="416" y="217" width="40" height="58" rx="5" fill="url(#art-p3)"/>'
-    '<text x="324" y="290" font-size="8.5" fill="#E8ECF2">Movies · Shows · Anime</text>'
+    '<text x="324" y="290" font-size="8.5" fill="#F5F0FC">Movies · Shows · Anime</text>'
     '</g>'
-    '<rect x="10" y="30" width="470" height="320" rx="14" fill="none" stroke="#2A313C" stroke-width="2"/>'
+    '<rect x="10" y="30" width="470" height="320" rx="14" fill="none" stroke="#43395F" stroke-width="2"/>'
     # Friends in sync, and HTTPS.
-    '<g transform="translate(372 4)"><rect width="176" height="46" rx="14" fill="#151A21" stroke="#2A313C" stroke-width="1.5"/>'
-    '<circle cx="24" cy="23" r="14" fill="#3DA5F4"/>'
-    f'<g transform="translate(15 14) scale(.75)" fill="#06121F">{ICONS["groups"]}</g>'
-    '<text x="46" y="21" font-size="10.5" font-weight="700" fill="#E8ECF2">3 friends in sync</text>'
-    '<text x="46" y="34" font-size="8.5" fill="#9AA4B2">Movie night · 24:18</text></g>'
-    '<g transform="translate(318 330)"><rect width="200" height="54" rx="14" fill="#151A21" stroke="#2A313C" stroke-width="1.5"/>'
-    '<circle cx="27" cy="27" r="15" fill="#173327"/>'
-    f'<g transform="translate(17.5 17.5) scale(.8)" fill="#4CC38A">{ICONS["lock"]}</g>'
-    '<text x="50" y="24" font-size="10.5" font-weight="700" fill="#E8ECF2">HTTPS ready</text>'
-    '<text x="50" y="38" font-size="8.5" fill="#9AA4B2">Let\'s Encrypt · renews itself</text></g>'
+    '<g transform="translate(372 4)"><rect width="176" height="46" rx="14" fill="#1B1A33" stroke="#43395F" stroke-width="1.5"/>'
+    '<circle cx="24" cy="23" r="14" fill="#B98BE6"/>'
+    f'<g transform="translate(15 14) scale(.75)" fill="#100B20">{ICONS["groups"]}</g>'
+    '<text x="46" y="21" font-size="10.5" font-weight="700" fill="#F5F0FC">3 friends in sync</text>'
+    '<text x="46" y="34" font-size="8.5" fill="#C4BAD8">Movie night · 24:18</text></g>'
+    '<g transform="translate(318 330)"><rect width="200" height="54" rx="14" fill="#1B1A33" stroke="#43395F" stroke-width="1.5"/>'
+    '<circle cx="27" cy="27" r="15" fill="#1A3A32"/>'
+    f'<g transform="translate(17.5 17.5) scale(.8)" fill="#7EE0B0">{ICONS["lock"]}</g>'
+    '<text x="50" y="24" font-size="10.5" font-weight="700" fill="#F5F0FC">HTTPS ready</text>'
+    '<text x="50" y="38" font-size="8.5" fill="#C4BAD8">Let\'s Encrypt · renews itself</text></g>'
     '</svg>'
 )
 
 # The look the main page and the privacy page share: the control panel's colours, and the bar along the top.
-BASE_CSS = """ :root { --bg:#0E1116; --surface:#151A21; --surface2:#1E242E; --line:#262C36; --text:#E8ECF2; --soft:#C4C9D1;
-         --muted:#9AA4B2; --accent:#3DA5F4; --on-accent:#04121F; --tint:rgba(61,165,244,.13); }
+BASE_CSS = """ :root { --bg:#101426; --surface:#1B1A33; --surface2:#292343; --line:#43395F; --text:#F5F0FC; --soft:#C4BAD8;
+         --muted:#C4BAD8; --accent:#B98BE6; --on-accent:#100B20; --tint:rgba(185,139,230,.16); }
  * { box-sizing:border-box; }
  html { scroll-behavior:smooth; }
  body { margin:0; color:var(--text); font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-        background:radial-gradient(1100px 620px at 78% -8%,rgba(61,165,244,.14),transparent 70%) no-repeat,var(--bg); }
+        background:radial-gradient(1100px 620px at 78% -8%,rgba(185,139,230,.16),transparent 70%) no-repeat,var(--bg); }
  .wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
  a { color:var(--accent); }
  .top { display:flex; align-items:center; justify-content:space-between; gap:1em; padding:1.1em 0; }
@@ -320,7 +323,7 @@ BASE_CSS = """ :root { --bg:#0E1116; --surface:#151A21; --surface2:#1E242E; --li
  @media (max-width:620px) { .wrap { padding:0 16px; } .top nav a:nth-child(n+3) { display:none; } }
  @media (min-width:1600px) { body { font-size:20px; } .wrap { max-width:1500px; } }"""
 
-BRAND = f'<img src="{{root}}logo.svg" alt=""><span>Yarmiplay<span>ServerTV</span></span>'
+BRAND = f'<img src="{{root}}logo.svg" alt=""><span>Comfyplay<span> Server</span></span>'
 
 
 def brand(root=""):
@@ -382,7 +385,7 @@ def render_page(downloads, version, built, windows_signed=False, privacy=False, 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0E1116">
+<meta name="theme-color" content="#101426">
 <title>{html.escape(TITLE)}</title>
 {search_head(TITLE, DESCRIPTION, site_url)}
 {app_json_ld(version, site_url)}
@@ -411,7 +414,7 @@ def render_page(downloads, version, built, windows_signed=False, privacy=False, 
  .grid {{ display:grid; grid-template-columns:repeat(3,1fr); gap:1em; }}
  .card {{ background:var(--surface); border:1px solid var(--line); border-radius:18px; padding:1.4em; position:relative;
          display:flex; flex-direction:column; }}
- .card.here {{ border-color:var(--accent); box-shadow:0 0 0 1px var(--accent),0 16px 48px -16px rgba(61,165,244,.45); }}
+ .card.here {{ border-color:var(--accent); box-shadow:0 0 0 1px var(--accent),0 16px 48px -16px rgba(185,139,230,.45); }}
  .badge {{ display:none; position:absolute; top:-.8em; left:1.2em; background:var(--accent); color:var(--on-accent);
           font-size:.78em; font-weight:700; padding:.15em .75em; border-radius:99px; }}
  .card.here .badge {{ display:block; }}
@@ -426,9 +429,9 @@ def render_page(downloads, version, built, windows_signed=False, privacy=False, 
  .btn {{ display:flex; flex-direction:column; padding:.65em 1.1em; border-radius:12px; background:var(--tint);
         color:var(--accent); text-decoration:none; font-weight:700; line-height:1.3; border:1px solid transparent; }}
  .btn small {{ font-weight:500; opacity:.8; font-size:.8em; }}
- .btn:hover {{ background:rgba(61,165,244,.22); }}
+ .btn:hover {{ background:rgba(185,139,230,.24); }}
  .here .btn, .btn.primary {{ background:var(--accent); color:var(--on-accent); }}
- .here .btn:hover, .btn.primary:hover {{ background:#5DB5F6; }}
+ .here .btn:hover, .btn.primary:hover {{ background:#C9A3EE; }}
  .btn.big {{ display:inline-flex; flex-direction:row; align-items:center; gap:.75em; padding:.8em 1.5em .8em 1.1em;
             font-size:1.05em; }}
  .btn.big svg {{ width:1.5em; height:1.5em; fill:currentColor; flex:none; }}
@@ -452,7 +455,7 @@ def render_page(downloads, version, built, windows_signed=False, privacy=False, 
  pre {{ background:var(--bg); padding:.7em 1em; border-radius:8px; overflow-x:auto; color:var(--text); margin:.3em 0 0; }}
  .none {{ color:var(--muted); margin:0 0 .4em; }}
  .band {{ display:flex; align-items:center; flex-wrap:wrap; gap:1.2em 1.6em; margin-top:3.5em; padding:1.8em 2em;
-         border:1px solid var(--line); border-radius:20px; background:linear-gradient(135deg,#16212F,var(--surface) 60%); }}
+         border:1px solid var(--line); border-radius:20px; background:linear-gradient(135deg,#292343,var(--surface) 60%); }}
  .band .fi {{ margin:0; width:3.25em; height:3.25em; }}
  .band div {{ flex:1 1 20em; }}
  .band h2 {{ font-size:1.35em; margin:0 0 .15em; }}
@@ -506,7 +509,7 @@ def render_page(downloads, version, built, windows_signed=False, privacy=False, 
 </section>
 <section class="section" id="download" aria-labelledby="get-it">
  <h2 id="get-it">Get {NAME}</h2>
- <p class="sub">Installed copies update themselves; store copies are updated by the store.</p>
+ <p class="sub">This test build does not update itself. Store copies are updated by the store.</p>
  <div class="grid">
 {chr(10).join(cards)}
  </div>
@@ -754,7 +757,7 @@ def render_doc(md, description, site_url=None, path="", active_nav="", next_nav=
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0E1116">
+<meta name="theme-color" content="#101426">
 <title>{html.escape(title)}</title>
 {search_head(title, description, site_url, path)}
 <link rel="icon" href="../logo.svg" type="image/svg+xml">
@@ -778,8 +781,8 @@ def render_doc(md, description, site_url=None, path="", active_nav="", next_nav=
  hr {{ border:0; border-top:1px solid var(--line); margin:2.5em 0; }}
  code {{ background:var(--surface); }}
  pre {{ background:#07090C; border:1px solid var(--line); border-radius:12px; padding:1em 1.25em; overflow-x:auto; margin:1.2em 0; }}
- pre code {{ background:transparent; padding:0; border-radius:0; color:#E8ECF2; }}
- .callout {{ background:linear-gradient(135deg,rgba(61,165,244,.12),var(--surface)); border-left:4px solid var(--accent);
+ pre code {{ background:transparent; padding:0; border-radius:0; color:#F5F0FC; }}
+ .callout {{ background:linear-gradient(135deg,rgba(185,139,230,.16),var(--surface)); border-left:4px solid var(--accent);
            border-radius:0 12px 12px 0; padding:1em 1.3em; margin:1.5em 0; box-shadow:0 4px 16px -4px rgba(0,0,0,.3); }}
  .callout p {{ margin:0; color:var(--text); }}
  .callout b {{ color:var(--accent); }}
@@ -860,7 +863,7 @@ def build(dist, out, version, windows_signed=False, site_url=None):
             continue
         name = found[ext]
         src = os.path.join(dist, name)
-        target = NAME + os.path.splitext(name)[1]
+        target = FILE_STEM + os.path.splitext(name)[1]
         shutil.copyfile(src, os.path.join(out, target))
         platform, label = EXTENSIONS[ext]
         downloads.setdefault(platform, []).append(Download(target, label, os.path.getsize(src), sha256_of(src)))

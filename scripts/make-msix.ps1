@@ -24,7 +24,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
 $tauri = Join-Path $root "src-tauri"
 $version = (Get-Content "$tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
-$exe = "$tauri\target\release\yarmiplayservertv.exe"
+$exe = "$tauri\target\release\comfyplayserver.exe"
 $out = "$tauri\target\msix"
 $layout = "$out\layout"
 

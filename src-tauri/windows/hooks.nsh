@@ -1,7 +1,6 @@
 ; Installer hooks for the NSIS setup (Tauri calls these for a normal install and for /S).
-; Settings live in %APPDATA%\Yarmiplay and %LOCALAPPDATA%\Yarmiplay. This file must not delete them.
-
-!define YARMI_MSI_UPGRADE "{6F3E2B1C-8D4A-4F7E-9B2C-5A1D3E7F9C42}"
+; This test build installs next to YarmiplayServerTV. It must not uninstall that
+; product, stop its process, or delete %APPDATA%\Yarmiplay or %LOCALAPPDATA%\Yarmiplay.
 
 Var YarmiBanner
 Var YarmiBitmap
@@ -13,27 +12,14 @@ Var YarmiBitmap
   IfSilent 0 yarmi_after_banner
   Call YarmiShowBanner
 yarmi_after_banner:
-  Call YarmiRemoveMsi
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
   Call YarmiHideBanner
+  ; Do not write a Run key. Start with system stays off until the user turns it on.
 !macroend
 
-; One UAC prompt: msiexec elevates itself to remove a per-machine MSI from 1.9.x.
-; The product code comes back in $1. Nothing under AppData is removed.
-Function YarmiRemoveMsi
-  StrCpy $R0 0
-yarmi_msi_loop:
-  System::Call 'msi::MsiEnumRelatedProductsW(w "${YARMI_MSI_UPGRADE}", i 0, i $R0, w .r1) i.r2'
-  IntCmp $2 0 0 yarmi_msi_done yarmi_msi_done
-  ExecWait 'msiexec.exe /x $1 /qn /norestart'
-  IntOp $R0 $R0 + 1
-  IntCmp $R0 8 yarmi_msi_done yarmi_msi_loop yarmi_msi_done
-yarmi_msi_done:
-FunctionEnd
-
-; Dark window in the control panel's colours: background #0E1116, text #E8ECF2, bar #3DA5F4.
+; Lilac window: background #101426, text #F5F0FC, bar #B98BE6.
 ; Drawn into a bitmap. A one-shot DrawText on the window itself is erased on the next paint.
 Function YarmiShowBanner
   System::Call 'user32::GetDC(i 0) i.r6'
@@ -43,15 +29,15 @@ Function YarmiShowBanner
   Pop $YarmiBitmap
   System::Call 'gdi32::SelectObject(i r7, i $YarmiBitmap) i.r9'
   System::Call 'user32::ReleaseDC(i 0, i r6)'
-  ; COLORREF is 0x00BBGGRR. #0E1116 -> 0x0016110E, #E8ECF2 -> 0x00F2ECE8, #3DA5F4 -> 0x00F4A53D.
+  ; COLORREF is 0x00BBGGRR. #101426 -> 0x00261410, #F5F0FC -> 0x00FCF0F5, #B98BE6 -> 0x00E68BB9.
   System::Call '*(i 0, i 0, i 440, i 150) p.r5'
-  System::Call 'gdi32::CreateSolidBrush(i 0x0016110E) i.r3'
+  System::Call 'gdi32::CreateSolidBrush(i 0x00261410) i.r3'
   System::Call 'user32::FillRect(i r7, p r5, i r3)'
   System::Call 'gdi32::DeleteObject(i r3)'
   System::Call 'gdi32::SetBkMode(i r7, i 1)'
-  System::Call 'gdi32::SetTextColor(i r7, i 0x00F2ECE8)'
-  System::Call 'user32::DrawText(i r7, t "Installing YarmiplayServerTV...", i -1, p r5, i 0x25)'
-  System::Call 'gdi32::CreateSolidBrush(i 0x00F4A53D) i.r3'
+  System::Call 'gdi32::SetTextColor(i r7, i 0x00FCF0F5)'
+  System::Call 'user32::DrawText(i r7, t "Installing Comfyplay Server...", i -1, p r5, i 0x25)'
+  System::Call 'gdi32::CreateSolidBrush(i 0x00E68BB9) i.r3'
   System::Call '*(i 24, i 118, i 416, i 126) p.r4'
   System::Call 'user32::FillRect(i r7, p r4, i r3)'
   System::Call 'gdi32::DeleteObject(i r3)'

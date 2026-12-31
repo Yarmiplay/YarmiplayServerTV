@@ -1,4 +1,27 @@
-:root {
+:root,
+[data-theme="lilac"] {
+  --bg: #101426;
+  --card: #1b1a33;
+  --card-high: #292343;
+  --line: #43395f;
+  --text: #f5f0fc;
+  --muted: #c4bad8;
+  --accent: #b98be6;
+  --on-accent: #100b20;
+  --secondary: #67e8f9;
+  --on-secondary: #07151f;
+  --focus: #a5f3fc;
+  --selected: #3b2c60;
+  --ok: #7ee0b0;
+  --warn: #ffc978;
+  --err: #ff9aa8;
+  color-scheme: dark;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+[data-theme="classic"] {
   --bg: #0e1116;
   --card: #171b22;
   --card-high: #212733;
@@ -7,6 +30,10 @@
   --muted: #9aa4b2;
   --accent: #3da5f4;
   --on-accent: #04121f;
+  --secondary: #3da5f4;
+  --on-secondary: #04121f;
+  --focus: #3da5f4;
+  --selected: #212733;
   --ok: #4cc38a;
   --warn: #ffb74d;
   --err: #ef5350;
@@ -145,8 +172,9 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--bg);
 }
 
 label.field {

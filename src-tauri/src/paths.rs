@@ -13,17 +13,14 @@ pub struct AppPaths {
     pub data: PathBuf,
 }
 
+/// Qualifier / organisation / application used by YarmiplayServerTV.
+const LEGACY_PROJECT: (&str, &str, &str) = ("com", "Yarmiplay", "YarmiplayServerTV");
+/// New folders so this test build sits next to YarmiplayServerTV.
+const PROJECT: (&str, &str, &str) = ("com", "Comfyplay", "Comfyplay Server");
+
 impl AppPaths {
     pub fn resolve() -> Self {
-        if let Ok(root) = std::env::var("YARMIPLAYSERVERTV_HOME") {
-            let root = PathBuf::from(root);
-            let root = if is_rooted(&root) {
-                root
-            } else {
-                std::env::current_dir()
-                    .map(|cwd| resolve_against(&cwd, &root))
-                    .unwrap_or(root)
-            };
+        if let Some(root) = home_override() {
             return Self {
                 config: root.join("config"),
                 data: root.join("data"),
@@ -44,12 +41,31 @@ impl AppPaths {
                 data: root.join("data"),
             };
         }
-        let dirs = directories::ProjectDirs::from("com", "Yarmiplay", "YarmiplayServerTV")
+        let dirs = directories::ProjectDirs::from(PROJECT.0, PROJECT.1, PROJECT.2)
             .expect("no home directory");
         Self {
             config: dirs.config_dir().to_path_buf(),
             data: dirs.data_local_dir().to_path_buf(),
         }
+    }
+
+    /// Copy YarmiplayServerTV settings and data into the new folders.
+    /// The old folders stay in place so that install can still run.
+    /// Returns true when settings or data were copied from the old folders.
+    pub fn migrate_legacy_copy(&self) -> bool {
+        if home_override().is_some() || package_family().is_some() {
+            return false;
+        }
+        let Some(legacy) = directories::ProjectDirs::from(
+            LEGACY_PROJECT.0,
+            LEGACY_PROJECT.1,
+            LEGACY_PROJECT.2,
+        ) else {
+            return false;
+        };
+        let copied_config = copy_tree_if_empty(legacy.config_dir(), &self.config);
+        let copied_data = copy_tree_if_empty(legacy.data_local_dir(), &self.data);
+        copied_config || copied_data
     }
 
     pub fn settings_file(&self) -> PathBuf {
@@ -90,6 +106,72 @@ impl AppPaths {
         restrict_dir(&self.data);
         Ok(())
     }
+}
+
+fn home_override() -> Option<PathBuf> {
+    for key in ["COMFYPLAY_SERVER_HOME", "YARMIPLAYSERVERTV_HOME"] {
+        if let Ok(root) = std::env::var(key) {
+            let root = PathBuf::from(root);
+            let root = if is_rooted(&root) {
+                root
+            } else {
+                std::env::current_dir()
+                    .map(|cwd| resolve_against(&cwd, &root))
+                    .unwrap_or(root)
+            };
+            return Some(root);
+        }
+    }
+    None
+}
+
+fn dir_is_empty(path: &Path) -> bool {
+    match std::fs::read_dir(path) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(_) => true,
+    }
+}
+
+/// Copy `src` into `dst` when `dst` is missing or empty. Never deletes `src`.
+/// Returns true when a copy ran.
+pub fn copy_tree_if_empty(src: &Path, dst: &Path) -> bool {
+    if !src.is_dir() {
+        return false;
+    }
+    if dst.exists() && !dir_is_empty(dst) {
+        return false;
+    }
+    if let Err(e) = copy_tree(src, dst) {
+        tracing::warn!(error = %e, from = %src.display(), to = %dst.display(), "could not copy legacy app data");
+        false
+    } else {
+        tracing::info!(from = %src.display(), to = %dst.display(), "copied YarmiplayServerTV data; the old folder was left in place");
+        true
+    }
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    restrict_dir(dst);
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if let Err(e) = copy_tree(&from, &to) {
+                tracing::warn!(error = %e, path = %from.display(), "could not copy a legacy folder");
+            }
+        } else if kind.is_file() {
+            if let Some(parent) = to.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            if let Err(e) = std::fs::copy(&from, &to) {
+                tracing::warn!(error = %e, path = %from.display(), "could not copy a legacy file");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The package family name when running from the Microsoft Store package
@@ -770,6 +852,37 @@ mod tests {
         assert_eq!(
             managed_by_from(None, false, || Some("  ".into())).as_deref(),
             Some("package-manager")
+        );
+    }
+
+    #[test]
+    fn copies_legacy_data_and_leaves_the_old_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("old");
+        let new = root.path().join("new");
+        std::fs::create_dir_all(old.join("nested")).unwrap();
+        std::fs::write(old.join("settings.json"), br#"{"server":"keep"}"#).unwrap();
+        std::fs::write(old.join("nested").join("syncplay-devices.json"), br#"{"serverId":"abc"}"#)
+            .unwrap();
+        assert!(copy_tree_if_empty(&old, &new));
+        assert_eq!(
+            std::fs::read(new.join("settings.json")).unwrap(),
+            br#"{"server":"keep"}"#
+        );
+        assert_eq!(
+            std::fs::read(new.join("nested").join("syncplay-devices.json")).unwrap(),
+            br#"{"serverId":"abc"}"#
+        );
+        assert!(old.join("settings.json").is_file());
+        std::fs::write(new.join("settings.json"), br#"{"server":"changed"}"#).unwrap();
+        assert!(!copy_tree_if_empty(&old, &new));
+        assert_eq!(
+            std::fs::read(new.join("settings.json")).unwrap(),
+            br#"{"server":"changed"}"#
+        );
+        assert_eq!(
+            std::fs::read(old.join("settings.json")).unwrap(),
+            br#"{"server":"keep"}"#
         );
     }
 

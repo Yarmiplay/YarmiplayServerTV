@@ -2,6 +2,7 @@
   import logo from "../assets/logo.svg";
   import type { Snapshot } from "../lib/api";
   import { api } from "../lib/api";
+  import { store } from "../lib/store.svelte";
   import { updatedBy } from "../lib/status";
 
   let { snap }: { snap: Snapshot } = $props();
@@ -10,7 +11,7 @@
     { label: "Website", url: "https://servertv.yarmiplay.com/", hint: "Downloads for Windows, macOS and Linux" },
     { label: "Setup guide", url: "https://servertv.yarmiplay.com/setup/", hint: "How to configure Syncplay, Jellyfin and Plex" },
     { label: "Internet access", url: "https://servertv.yarmiplay.com/internet-access/", hint: "Port forwarding, DuckDNS and free HTTPS" },
-    { label: "YarmiplayTV", url: "https://tv.yarmiplay.com/", hint: "The watch-together app this server is made for" },
+    { label: "Comfyplay", url: "https://tv.yarmiplay.com/", hint: "The watch-together app this server is made for" },
     { label: "Source code", url: "https://github.com/Yarmiplay/YarmiplayServerTV", hint: "Report problems and follow development on GitHub" },
   ];
 </script>
@@ -23,7 +24,7 @@
   <section class="card intro">
     <img src={logo} alt="" width="56" height="56" />
     <div>
-      <h2>YarmiplayServerTV</h2>
+      <h2>Comfyplay Server</h2>
       <p class="muted">
         Version {snap.version}{#if snap.update.managedBy}. {updatedBy(snap.update.managedBy)}{/if}
       </p>
@@ -39,6 +40,15 @@
           <span class="hint">{l.hint}</span>
         </button>
       {/each}
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Appearance</h2>
+    <p class="sub">Lilac is the default. Classic keeps the previous blue control panel. The choice is saved with the other settings.</p>
+    <div class="themes">
+      <button class:primary={snap.settings.ui?.theme !== "classic"} onclick={() => store.save((s) => (s.ui.theme = "lilac"), "Lilac theme")}>Lilac</button>
+      <button class:primary={snap.settings.ui?.theme === "classic"} onclick={() => store.save((s) => (s.ui.theme = "classic"), "Classic theme")}>Classic</button>
     </div>
   </section>
 
@@ -92,5 +102,10 @@
   }
   .card .sub {
     margin: 8px 0 0;
+  }
+  .themes {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
   }
 </style>

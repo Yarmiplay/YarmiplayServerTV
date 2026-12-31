@@ -5,7 +5,7 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
 
-  <name>YarmiplayServerTV</name>
+  <name>Comfyplay Server</name>
   <summary>Host Syncplay and Jellyfin servers</summary>
   <developer id="com.yarmiplay">
     <name>Yarmiplay</name>
@@ -13,8 +13,8 @@
 
   <description>
     <p>
-      YarmiplayServerTV runs a Syncplay server and a Jellyfin server from the system tray, so friends can watch
-      videos in sync from your media library with YarmiplayTV or any Syncplay client.
+      Comfyplay Server runs a Syncplay server and a Jellyfin server from the system tray, so friends can watch
+      videos in sync from your media library with Comfyplay or any Syncplay client.
     </p>
     <ul>
       <li>A Syncplay 1.7.6 compatible server with rooms, an optional password, chat and a shared playlist</li>
@@ -54,11 +54,11 @@
     <keyword>Jellyfin</keyword>
     <keyword>media server</keyword>
     <keyword>watch together</keyword>
-    <keyword>YarmiplayTV</keyword>
+    <keyword>Comfyplay</keyword>
   </keywords>
 
   <provides>
-    <binary>yarmiplayservertv</binary>
+    <binary>comfyplayserver</binary>
   </provides>
 
   <supports>
@@ -70,13 +70,18 @@
   </requires>
 
   <branding>
-    <color type="primary" scheme_preference="light">#B9DDFB</color>
-    <color type="primary" scheme_preference="dark">#0E1116</color>
+    <color type="primary" scheme_preference="light">#E4D4F6</color>
+    <color type="primary" scheme_preference="dark">#101426</color>
   </branding>
 
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.3.0" date="2026-12-31">
+      <description>
+        <p>Test build of Comfyplay Server. It installs beside YarmiplayServerTV, copies settings instead of moving them, and does not update itself from the live release.</p>
+      </description>
+    </release>
     <release version="2.2.3" date="2026-12-24">
       <description>
         <p>Turning Plex off no longer takes away the access of people you invited; signing out does, and asks first. DuckDNS no longer gets a private router address, errors go away once fixed, undoing a sort keeps the files where you put them, and the Network dot shows failed port forwards.</p>

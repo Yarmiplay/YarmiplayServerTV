@@ -72,7 +72,7 @@ impl HttpsFront {
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
                 warn!(port = https_port, error = %e, "Jellyfin HTTPS port");
                 *self.error.lock() = Some(format!(
-                    "EADDRINUSE: Jellyfin HTTPS port {https_port} is already in use. Stop the other program or pick another port."
+                    "EADDRINUSE: Jellyfin HTTPS port {https_port} is already in use. Comfyplay Server cannot start Jellyfin HTTPS while another program, including YarmiplayServerTV, is using that port. Stop the other program or pick another port."
                 ));
                 return;
             }

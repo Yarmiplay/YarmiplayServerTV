@@ -52,7 +52,7 @@ pub fn is_version_command(message: &str) -> bool {
 
 pub fn version_reply() -> String {
     format!(
-        "YarmiplayServerTV {}, Syncplay {}",
+        "Comfyplay Server {}, Syncplay {}",
         env!("CARGO_PKG_VERSION"),
         super::protocol::SERVER_VERSION
     )
@@ -396,7 +396,7 @@ mod tests {
     fn version_is_answered_for_any_member() {
         let store = DeviceStore::in_memory();
         let reply = handle(&store, &look("version", "movie"), false, 150).unwrap();
-        assert!(reply.here[0].starts_with("YarmiplayServerTV "));
+        assert!(reply.here[0].starts_with("Comfyplay Server "));
         assert!(reply.here[0].contains("Syncplay "));
     }
 

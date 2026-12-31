@@ -1,4 +1,4 @@
-//! YarmiplayServerTV: a tray app that hosts a Syncplay server and a Jellyfin
+//! Comfyplay Server: a tray app that hosts a Syncplay server and a Jellyfin
 //! server, with optional UPnP forwarding and Let's Encrypt certificates for a
 //! DuckDNS name.
 
@@ -86,6 +86,20 @@ pub fn run() {
     watchdog::start();
 
     let paths = paths::AppPaths::resolve();
+    let copied = paths.migrate_legacy_copy();
+    crate::secrets::copy_legacy_secrets();
+    // The test build sits next to a running YarmiplayServerTV. Copied settings
+    // keep ports and passwords, but servers stay off until the user starts them.
+    if copied && updates::TEST_BUILD {
+        let path = paths.settings_file();
+        if path.is_file() {
+            let mut settings = config::Settings::load(&path);
+            settings.leave_servers_off_after_copy();
+            if let Err(e) = settings.save(&path) {
+                tracing::warn!(error = %e, "could not leave copied servers off");
+            }
+        }
+    }
     if let Err(e) = paths::ensure_writable(&paths.data) {
         tracing::error!(error = %e, "data folder is not usable");
     }
@@ -224,7 +238,7 @@ pub fn run() {
             commands::quit_app,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building YarmiplayServerTV");
+        .expect("error while building Comfyplay Server");
 
     app.run(|app, event| {
         if let RunEvent::ExitRequested { api, code, .. } = event {

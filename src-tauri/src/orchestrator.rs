@@ -368,6 +368,7 @@ impl App {
         next.tls.duckdns_domain = next.tls.duckdns_domain.trim().to_string();
         next.updates.interval_minutes =
             crate::config::normalize_update_interval(next.updates.interval_minutes);
+        next.ui.theme = crate::config::normalize_theme(&next.ui.theme);
         next.tls.own_domain = next.tls.own_domain.trim().to_string();
         if !next.tls.own_domain.is_empty() {
             let d = crate::net::acme::normalize_own_domain(&next.tls.own_domain)?;

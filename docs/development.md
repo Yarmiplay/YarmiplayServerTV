@@ -1,6 +1,6 @@
 # Development
 
-Architecture, build, test, CLI, protocol, CI, and release documentation for YarmiplayServerTV. For end-user documentation, see the [README](../README.md), [setup guide](setup.md), and [internet access guide](internet-access.md).
+Architecture, build, test, CLI, protocol, CI, and release documentation for Comfyplay Server. For end-user documentation, see the [README](../README.md), [setup guide](setup.md), and [internet access guide](internet-access.md).
 
 ## Project layout
 
@@ -30,7 +30,7 @@ Then:
 
 ```sh
 git clone https://github.com/Yarmiplay/YarmiplayServerTV
-cd YarmiplayServerTV
+cd Comfyplay Server
 npm install
 npx tauri dev      # run with hot reload
 npx tauri build    # installers in src-tauri/target/release/bundle

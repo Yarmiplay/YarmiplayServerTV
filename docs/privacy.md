@@ -1,18 +1,18 @@
-# YarmiplayServerTV privacy policy
+# Comfyplay Server privacy policy
 
-Effective 26 November 2026. This policy covers the YarmiplayServerTV app for Windows, macOS and Linux, including
+Effective 26 November 2026. This policy covers the Comfyplay Server app for Windows, macOS and Linux, including
 the copy from the Microsoft Store.
 
 ## Summary
 
-YarmiplayServerTV doesn't collect any data. It has no accounts of its own, no analytics, no advertising and no
+Comfyplay Server doesn't collect any data. It has no accounts of its own, no analytics, no advertising and no
 crash reporting, and the developer runs no servers that the app talks to. Syncplay, Jellyfin, Plex and the
 other servers stay off until you switch them on. Voice chat is part of the Syncplay server and is on unless
 you switch it off (or use vanilla Syncplay mode). Each feature only talks to what it needs.
 
 ## What the app sends, and to whom
 
-- **Updates:** only when you click **Check for updates** or switch on **Automatic updates**, the app downloads
+- **Updates:** this test build does not check for updates. In a release copy, only when you click **Check for updates** or switch on **Automatic updates**, the app downloads
   `latest.json` and then the new installer from the project's GitHub releases. The request contains nothing
   about you or your settings; like any download it reaches GitHub from your IP address, and GitHub handles it
   under the
@@ -103,5 +103,5 @@ The app isn't directed at children. The Syncplay server relays chat between the 
 ## Changes and contact
 
 Changes to this policy are published on this page and in the app's source repository,
-[github.com/Yarmiplay/YarmiplayServerTV](https://github.com/Yarmiplay/YarmiplayServerTV). Questions can be
+[github.com/Yarmiplay/Comfyplay Server](https://github.com/Yarmiplay/YarmiplayServerTV). Questions can be
 asked in its [issues](https://github.com/Yarmiplay/YarmiplayServerTV/issues).

@@ -1,8 +1,8 @@
-# YarmiplayServerTV
+# Comfyplay Server
 
 Host your own [Syncplay](https://syncplay.pl/) server and [Jellyfin](https://jellyfin.org/) server from the system tray on Windows, macOS, and Linux, or share your own [Plex](https://www.plex.tv/) Media Server. It's the companion to [YarmiplayTV](https://github.com/Yarmiplay/YarmiplayTV): one app on your computer gives friends a room to watch in sync and a media library to stream from.
 
-New to YarmiplayServerTV? Read the [setup guide](https://servertv.yarmiplay.com/setup/) ([docs/setup.md](docs/setup.md)) or the [internet access guide](https://servertv.yarmiplay.com/internet-access/) ([docs/internet-access.md](docs/internet-access.md)).
+New to Comfyplay Server? Read the [setup guide](https://servertv.yarmiplay.com/setup/) ([docs/setup.md](docs/setup.md)) or the [internet access guide](https://servertv.yarmiplay.com/internet-access/) ([docs/internet-access.md](docs/internet-access.md)).
 
 ![Control panel dashboard](docs/store/screenshots/1-dashboard.png)
 
@@ -23,7 +23,7 @@ Get the latest packages at **[servertv.yarmiplay.com](https://servertv.yarmiplay
 - **macOS:** `.dmg` for Apple Silicon and Intel Macs.
 - **Linux:** [Snap Store](https://snapcraft.io/yarmiplayservertv) (`sudo snap install yarmiplayservertv`, Jellyfin built in), `.deb` for Debian/Ubuntu (`sudo apt install ./YarmiplayServerTV.deb`), or `.AppImage`.
 
-Standalone packages check for updates against GitHub Releases (verifying update signatures before installing); Microsoft Store and Snap packages update through their stores. To watch on Android TV, phones, tablets, desktop, or the web, see [YarmiplayTV](https://tv.yarmiplay.com/) ([source](https://github.com/Yarmiplay/YarmiplayTV#readme)).
+This test build does not check for updates or install them. Microsoft Store and Snap packages update through their stores. To watch on Android TV, phones, tablets, desktop, or the web, see [YarmiplayTV](https://tv.yarmiplay.com/) ([source](https://github.com/Yarmiplay/YarmiplayTV#readme)). The Windows test installer sits beside YarmiplayServerTV and does not replace it.
 
 ## Development
 
@@ -31,7 +31,7 @@ See **[docs/development.md](docs/development.md)** for prerequisites, building a
 
 ## Privacy
 
-See the [privacy policy](docs/privacy.md) ([servertv.yarmiplay.com/privacy](https://servertv.yarmiplay.com/privacy/)). YarmiplayServerTV has no telemetry, analytics, accounts, or developer servers; every server stays off until you switch it on, credentials stay in your OS credential store, and each feature connects only to the services you configure.
+See the [privacy policy](docs/privacy.md) ([servertv.yarmiplay.com/privacy](https://servertv.yarmiplay.com/privacy/)). Comfyplay Server has no telemetry, analytics, accounts, or developer servers; every server stays off until you switch it on, credentials stay in your OS credential store, and each feature connects only to the services you configure.
 
 ## License
 

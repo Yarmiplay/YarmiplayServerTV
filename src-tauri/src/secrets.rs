@@ -8,7 +8,8 @@ use crate::paths::write_atomic;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-const SERVICE: &str = "YarmiplayServerTV";
+const SERVICE: &str = "Comfyplay Server";
+const LEGACY_SERVICE: &str = "YarmiplayServerTV";
 pub const DUCKDNS_TOKEN: &str = "duckdns-token";
 pub const JELLYFIN_TOKEN: &str = "jellyfin-token";
 /// The host's plex.tv account token, from linking in the Plex page.
@@ -16,6 +17,25 @@ pub const PLEX_TOKEN: &str = "plex-token";
 
 pub struct Secrets {
     fallback_file: PathBuf,
+}
+
+/// Copy credential-store entries from YarmiplayServerTV. Leaves the old
+/// entries in place so that install still works.
+pub fn copy_legacy_secrets() {
+    for key in [DUCKDNS_TOKEN, JELLYFIN_TOKEN, PLEX_TOKEN] {
+        let Ok(new_entry) = keyring::Entry::new(SERVICE, key) else {
+            continue;
+        };
+        if new_entry.get_password().is_ok() {
+            continue;
+        }
+        let Ok(old_entry) = keyring::Entry::new(LEGACY_SERVICE, key) else {
+            continue;
+        };
+        if let Ok(value) = old_entry.get_password() {
+            let _ = new_entry.set_password(&value);
+        }
+    }
 }
 
 impl Secrets {

@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     if: >-
-      github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' &&
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       (github.event.workflow_run.name == 'Release' || github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
@@ -47,13 +47,13 @@ jobs:
         with:
           ref: ${{ steps.run.outputs.sha }}
 
-      # Every yarmiplayservertv-* artifact of the run lands flat in dist/;
+      # Every comfyplayserver-* artifact of the run lands flat in dist/;
       # download_site.py sorts the files onto platforms by extension.
       - name: Download the installers
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download "${{ steps.run.outputs.id }}" -R "$GITHUB_REPOSITORY" -p 'yarmiplayservertv-*' -D artifacts
+          gh run download "${{ steps.run.outputs.id }}" -R "$GITHUB_REPOSITORY" -p 'comfyplayserver-*' -D artifacts
           mkdir dist
           find artifacts -type f -exec mv -t dist {} +
           signed=false

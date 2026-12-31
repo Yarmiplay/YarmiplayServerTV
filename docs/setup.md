@@ -1,6 +1,6 @@
-# YarmiplayServerTV Setup Guide
+# Comfyplay Server Setup Guide
 
-YarmiplayServerTV lets you host your own **Syncplay server** and **Jellyfin server** directly from your computer's system tray on Windows, macOS, and Linux. It pairs with [YarmiplayTV](https://tv.yarmiplay.com/) so your friends and family get a private room to watch video together in sync and a media library to stream from.
+Comfyplay Server lets you host your own **Syncplay server** and **Jellyfin server** directly from your computer's system tray on Windows, macOS, and Linux. It pairs with [YarmiplayTV](https://tv.yarmiplay.com/) so your friends and family get a private room to watch video together in sync and a media library to stream from.
 
 > **Tip:** If you want your friends to connect over the internet from outside your home network, see the companion [Internet Access Guide](../internet-access/).
 
@@ -46,18 +46,18 @@ YarmiplayServerTV lets you host your own **Syncplay server** and **Jellyfin serv
 You have two easy ways to install on Windows 10 or 11 (64-bit):
 
 1. **Microsoft Store (Recommended):** Install from the [Microsoft Store](https://apps.microsoft.com/detail/9P6B9C1KXFFQ). The Store edition has Jellyfin pre-bundled (no extra downloads needed) and updates automatically in the background.
-2. **Standalone installer (.exe):** Download it from the [download page](../#download). It upgrades an older .msi install (Windows asks once) and keeps your settings. If Windows SmartScreen displays a warning, click **More info** and select **Run anyway**. Standalone copies check for updates and update themselves with your permission.
+2. **Standalone installer (.exe):** Download it from the [download page](../#download). This test build installs beside an existing YarmiplayServerTV: it uses its own name, folder, shortcuts and uninstall entry, and it does not stop or uninstall YarmiplayServerTV. Settings are copied, not moved. Servers stay off after that copy so they do not take the ports the old app is using. If Windows SmartScreen displays a warning, click **More info** and select **Run anyway**. This test build does not update itself.
 
 ### macOS
 
 Supported on macOS 11 (Big Sur) or newer on both Apple Silicon (M1/M2/M3/M4) and Intel Macs:
 
 1. Download the disk image (`.dmg`) from the [download page](../#download).
-2. Open the disk image and drag **YarmiplayServerTV** into your **Applications** folder.
-3. The first time you launch the app, right-click (or Control-click) YarmiplayServerTV in Applications and choose **Open**, then confirm with **Open**.
+2. Open the disk image and drag **Comfyplay Server** into your **Applications** folder.
+3. The first time you launch the app, right-click (or Control-click) Comfyplay Server in Applications and choose **Open**, then confirm with **Open**.
 4. If macOS reports the application is damaged, open Terminal and run:
    ```sh
-   xattr -cr /Applications/YarmiplayServerTV.app
+   xattr -cr /Applications/Comfyplay Server.app
    ```
 
 ### Linux
@@ -96,7 +96,7 @@ The Dashboard has a UPnP toggle for each server that is switched on, so you can 
 
 ### System tray operation
 
-When launched, YarmiplayServerTV minimizes to your system tray (menu bar on macOS). Closing the control panel window leaves the servers running uninterrupted in the background.
+When launched, Comfyplay Server minimizes to your system tray (menu bar on macOS). Closing the control panel window leaves the servers running uninterrupted in the background.
 
 Click the tray icon anytime to bring up the control panel, or right-click to view the context menu:
 - **Show Window:** Brings the control panel to the foreground.
@@ -113,7 +113,7 @@ You can manage your servers from any web browser on your computer:
 
 ### Start with system
 
-Toggle **Start with system** on the Dashboard or via the tray context menu to have YarmiplayServerTV start automatically and quietly in the tray whenever you log in to your computer.
+Toggle **Start with system** on the Dashboard or via the tray context menu to have Comfyplay Server start automatically and quietly in the tray whenever you log in to your computer.
 
 ---
 
@@ -144,7 +144,7 @@ When a friend attempts to connect using YarmiplayTV under an approved-device acc
 
 When a waiting device has joined a room, the server also posts a notice in that room: the person wants to join, and approved people already in the room can reply `yes` or `no`, or `approve <name>` / `deny <name>`. Type `pending` to list who is waiting. Only an approved device in that same room can use these commands; anyone else typing them is ordinary chat. If several people are waiting, use `approve` with the name (and IP address if two people share a name).
 
-Anyone in a room can type `version` as the whole chat message. The server replies with its YarmiplayServerTV version and the Syncplay protocol version, and does not show the command itself.
+Anyone in a room can type `version` as the whole chat message. The server replies with its Comfyplay Server version and the Syncplay protocol version, and does not show the command itself.
 
 ### Managed rooms & room operators
 
@@ -163,7 +163,7 @@ When connecting with YarmiplayTV, clients unlock powerful integrated features on
 
 When watching a video file that only one person in the room possesses, the **File relay** feature automatically streams parts of the video from that user's device through your server to other viewers.
 - **Intelligent chunk caching:** Relayed video chunks are cached locally on your disk so that identical chunks are never downloaded more than once, even if five people join the room at different times.
-- **Disk limits:** You can set the maximum relay cache size on the Syncplay page (10 GB default). YarmiplayServerTV guarantees at least 2 GB of free disk space remains untouched.
+- **Disk limits:** You can set the maximum relay cache size on the Syncplay page (10 GB default). Comfyplay Server guarantees at least 2 GB of free disk space remains untouched.
 - **Automatic cleanup:** The cache is cleaned on application start and whenever files have gone unused for 24 hours. You can also click **Clear cache** at any time.
 - **Growing and live files:** When a file is still being written, including a live channel, viewers can start playing as bytes arrive. The room listing marks those files, and a request past the bytes written so far waits or returns "range not satisfiable" once the file has finished.
 
@@ -194,11 +194,11 @@ The master switch is `syncplay.voice` in the settings file, `--voice` / `--no-vo
 
 ## Jellyfin media server
 
-YarmiplayServerTV makes running Jellyfin effortless.
+Comfyplay Server makes running Jellyfin effortless.
 
 ### Automatic zero-config setup
 
-On first launch (for standalone packages), YarmiplayServerTV downloads an official, unmodified Jellyfin build with ffmpeg transcoder support from `repo.jellyfin.org`, verifies its cryptographic checksum, and starts it on port `8096` (HTTP) and `8920` (HTTPS). Microsoft Store and Linux Snap packages already have Jellyfin included.
+On first launch (for standalone packages), Comfyplay Server downloads an official, unmodified Jellyfin build with ffmpeg transcoder support from `repo.jellyfin.org`, verifies its cryptographic checksum, and starts it on port `8096` (HTTP) and `8920` (HTTPS). Microsoft Store and Linux Snap packages already have Jellyfin included.
 
 Jellyfin HTTPS stays on whenever Jellyfin is on. The Jellyfin page shows which certificate the HTTPS port is using. Leave the certificate and key file fields empty to choose automatically: your Network page Let's Encrypt certificate if you have one, otherwise a self-signed certificate for this computer. You can also point those fields at your own PEM certificate and key. If a chosen file cannot be loaded, the page shows a warning and falls back. If the HTTP or HTTPS port is already in use, the error names that port.
 
@@ -206,10 +206,10 @@ You do not need to walk through Jellyfin's initial setup wizard. The control pan
 
 ### Automatic admin session recovery
 
-YarmiplayServerTV **owns and manages Jellyfin**:
+Comfyplay Server **owns and manages Jellyfin**:
 - On initial run, create your administrator username and password in the control panel.
 - The server stores the authentication token securely in your operating system's credential vault.
-- If the token is ever lost or Jellyfin is restarted, YarmiplayServerTV queries Jellyfin's local database directly and seamlessly re-provisions an administrator session. You never get locked out.
+- If the token is ever lost or Jellyfin is restarted, Comfyplay Server queries Jellyfin's local database directly and seamlessly re-provisions an administrator session. You never get locked out.
 
 ### Adding libraries
 
@@ -219,7 +219,7 @@ YarmiplayServerTV **owns and manages Jellyfin**:
 
 ### Sort into shows
 
-Loose episode downloads in a folder can appear disorganized in media centers. YarmiplayServerTV includes a built-in **Sort into shows** organizer:
+Loose episode downloads in a folder can appear disorganized in media centers. Comfyplay Server includes a built-in **Sort into shows** organizer:
 - Analyzes filenames in standard scene naming (`Show.S01E05`), numbered release conventions (`[Group] Show - 05 (1080p).mkv`), and episode prefixes (`Show Ep 5`).
 - Shows you an exact preview of planned moves into structured directories (`Show Name/Season 01/`).
 - Moves matching subtitle files (`.srt`, `.ass`) along with the video.
@@ -231,7 +231,7 @@ Loose episode downloads in a folder can appear disorganized in media centers. Ya
 ## Plex Media Server integration
 
 If you prefer Plex Media Server, you can install it from [plex.tv](https://www.plex.tv/media-server-downloads/):
-1. Switch on **Plex Media Server** on the **Plex** page. YarmiplayServerTV detects when Plex is running locally on port `32400`.
+1. Switch on **Plex Media Server** on the **Plex** page. Comfyplay Server detects when Plex is running locally on port `32400`.
 2. Click **Link your Plex account**. The control panel displays a 4-letter link code.
 3. Visit [plex.tv/link](https://plex.tv/link) in your browser, enter the code, and confirm.
 4. Manage which Plex libraries are visible and shared with your Syncplay watch parties.
@@ -239,6 +239,8 @@ If you prefer Plex Media Server, you can install it from [plex.tv](https://www.p
 ---
 
 ## Updates
+
+This test build does not check for updates or install them.
 
 - **Microsoft Store & Snap:** Automatically kept up-to-date by your operating system.
 - **Standalone Windows (.exe, including an older .msi install) & Linux (.deb / AppImage):**
@@ -253,15 +255,18 @@ If you prefer Plex Media Server, you can install it from [plex.tv](https://www.p
 Your media files are never moved or modified without your permission. Configuration files, databases, and logs are kept in standard per-user directories:
 
 - **Windows:**
-  - Settings: `%APPDATA%\Yarmiplay\YarmiplayServerTV`
-  - Jellyfin data, database & relay cache: `%LOCALAPPDATA%\Yarmiplay\YarmiplayServerTV`
+  - Settings: `%APPDATA%\Comfyplay\Comfyplay Server\config`
+  - Jellyfin data, database & relay cache: `%LOCALAPPDATA%\Comfyplay\Comfyplay Server\data`
+  - This test build copies settings from `%APPDATA%\Yarmiplay\YarmiplayServerTV` and data from `%LOCALAPPDATA%\Yarmiplay\YarmiplayServerTV`. The old folders stay in place.
 - **Windows (Microsoft Store):**
   - Isolated inside `%LOCALAPPDATA%\Packages\Yarmiplay.YarmiplayServerTV_<id>\LocalState`
 - **macOS:**
-  - `~/Library/Application Support/com.Yarmiplay.YarmiplayServerTV`
+  - `~/Library/Application Support/com.Comfyplay.Comfyplay-Server`
+  - Copied from `~/Library/Application Support/com.Yarmiplay.YarmiplayServerTV` on first launch. The old folder stays in place.
 - **Linux:**
-  - Settings: `~/.config/yarmiplayservertv`
-  - Data: `~/.local/share/yarmiplayservertv`
+  - Settings: `~/.config/comfyplayserver`
+  - Data: `~/.local/share/comfyplayserver`
+  - Copied from `~/.config/yarmiplayservertv` and `~/.local/share/yarmiplayservertv`. The old folders stay in place.
 - **Linux (Snap):**
   - `~/snap/yarmiplayservertv/current/`
 
@@ -276,11 +281,11 @@ Authentication tokens (DuckDNS API token, Jellyfin admin session, and Plex token
 
 ## Uninstalling
 
-To cleanly remove YarmiplayServerTV:
+To cleanly remove Comfyplay Server:
 1. If enabled, toggle off **Start with system** on the Dashboard.
 2. Select **Quit** from the system tray menu to stop all servers and cleanly release any active UPnP port mappings.
 3. Uninstall the app through your operating system:
-   - **Windows:** Open **Settings > Apps > Installed apps**, find YarmiplayServerTV, and select **Uninstall**.
-   - **macOS:** Drag YarmiplayServerTV from Applications to Trash.
+   - **Windows:** Open **Settings > Apps > Installed apps**, find Comfyplay Server, and select **Uninstall**.
+   - **macOS:** Drag Comfyplay Server from Applications to Trash.
    - **Linux:** Run `sudo apt remove yarmiplay-server-tv` or `sudo snap remove yarmiplayservertv`.
 4. (Optional) Delete the data folders listed in [Where things are stored](#where-things-are-stored) to remove all server settings, Jellyfin databases, and cached files.
