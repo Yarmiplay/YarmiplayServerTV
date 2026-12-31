@@ -7,7 +7,7 @@
     <script>
       try {
         var theme = localStorage.getItem("comfyplay.theme");
-        document.documentElement.dataset.theme = theme === "classic" ? "classic" : "lilac";
+        document.documentElement.dataset.theme = theme === "classic" || theme === "blue" ? "classic" : "lilac";
       } catch (e) {
         document.documentElement.dataset.theme = "lilac";
       }

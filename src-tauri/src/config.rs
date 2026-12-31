@@ -47,6 +47,8 @@ pub fn default_theme() -> String {
 pub fn normalize_theme(theme: &str) -> String {
     match theme {
         "classic" | "blue" => "classic".into(),
+        // "noire" is the app's previous name for this palette.
+        "lilac" | "noire" => "lilac".into(),
         _ => default_theme(),
     }
 }
@@ -687,8 +689,24 @@ mod tests {
         assert_eq!(classic.ui.theme, "classic");
         let blue = Settings::parse(r#"{"ui":{"theme":"blue"}}"#).unwrap();
         assert_eq!(blue.ui.theme, "classic");
+        let noire = Settings::parse(r#"{"ui":{"theme":"noire"}}"#).unwrap();
+        assert_eq!(noire.ui.theme, "lilac");
         let unknown = Settings::parse(r#"{"ui":{"theme":"neon"}}"#).unwrap();
         assert_eq!(unknown.ui.theme, "lilac");
+        let css = include_str!("../../ui/src/app.css");
+        let lilac = css.split("[data-theme=\"classic\"]").next().unwrap();
+        for color in [
+            "#100c16", "#1a1522", "#261e33", "#a970ff", "#12051f", "#e8ecf2", "#9aa4b2", "#4cc38a",
+            "#ffb74d", "#ef5350",
+        ] {
+            assert!(lilac.contains(color), "Lilac is missing {color}");
+        }
+        assert!(lilac.contains("color-mix(in srgb, var(--card-high)"));
+        assert!(!lilac.contains("#101426") && !lilac.contains("#b98be6"));
+        let classic_css = css.split("[data-theme=\"classic\"]").nth(1).unwrap();
+        assert!(classic_css.contains("#3da5f4"));
+        let page = include_str!("../../ui/index.html");
+        assert!(page.contains("comfyplay.theme"));
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         classic.save(&path).unwrap();

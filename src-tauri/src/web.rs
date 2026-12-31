@@ -39,7 +39,7 @@ const LINK_TTL: Duration = Duration::from_secs(120);
 const CSP: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
                    script-src 'self'; connect-src 'self'; frame-ancestors 'none'";
 const EXPIRED_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Comfyplay Server</title>\
-    <body style=\"font-family:system-ui;background:#101426;color:#F5F0FC;padding:3em\">\
+    <body style=\"font-family:system-ui;background:#100C16;color:#E8ECF2;padding:3em\">\
     <h2>This link has expired</h2><p>Open the control panel in your browser again from the \
     Comfyplay Server tray icon (Open in Browser).</p>";
 

@@ -13,6 +13,7 @@ class AppStore {
 
   applyTheme(theme: string | undefined) {
     const name = theme === "classic" || theme === "blue" ? "classic" : "lilac";
+    // Saved keys stay "lilac" and "classic". A stored "noire" or "blue" still opens the matching palette.
     document.documentElement.dataset.theme = name;
     try {
       localStorage.setItem("comfyplay.theme", name);

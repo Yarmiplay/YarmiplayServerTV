@@ -1,20 +1,22 @@
 :root,
 [data-theme="lilac"] {
-  --bg: #101426;
-  --card: #1b1a33;
-  --card-high: #292343;
-  --line: #43395f;
-  --text: #f5f0fc;
-  --muted: #c4bad8;
-  --accent: #b98be6;
-  --on-accent: #100b20;
-  --secondary: #67e8f9;
-  --on-secondary: #07151f;
-  --focus: #a5f3fc;
-  --selected: #3b2c60;
-  --ok: #7ee0b0;
-  --warn: #ffc978;
-  --err: #ff9aa8;
+  /* Ex-Noire palette from the Comfyplay app. Borders and hover are mixed from these. */
+  --bg: #100c16;
+  --card: #1a1522;
+  --card-high: #261e33;
+  --line: color-mix(in srgb, var(--card-high) 72%, var(--muted));
+  --text: #e8ecf2;
+  --muted: #9aa4b2;
+  --accent: #a970ff;
+  --on-accent: #12051f;
+  --secondary: var(--accent);
+  --on-secondary: var(--on-accent);
+  --focus: var(--accent);
+  --selected: color-mix(in srgb, var(--accent) 28%, var(--card-high));
+  --hover: color-mix(in srgb, var(--card-high) 82%, var(--text));
+  --ok: #4cc38a;
+  --warn: #ffb74d;
+  --err: #ef5350;
   color-scheme: dark;
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
@@ -34,6 +36,7 @@
   --on-secondary: #04121f;
   --focus: #3da5f4;
   --selected: #212733;
+  --hover: color-mix(in srgb, var(--card-high) 82%, var(--text));
   --ok: #4cc38a;
   --warn: #ffb74d;
   --err: #ef5350;
@@ -145,7 +148,13 @@ button,
 }
 
 button:hover:not(:disabled) {
-  filter: brightness(1.15);
+  background: var(--hover);
+  border-color: color-mix(in srgb, var(--line) 70%, var(--text));
+}
+
+button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 82%, var(--text));
+  border-color: color-mix(in srgb, var(--accent) 82%, var(--text));
 }
 
 button:disabled {
