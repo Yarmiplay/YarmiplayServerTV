@@ -138,14 +138,14 @@
           Connections are unencrypted. Set up DuckDNS or your own domain on the Network page to enable TLS.
         {/if}
         {#if access === "passwordOnly"}
-          Every client needs the server password, including approved YarmiplayTV devices.
+          Every client needs the server password, including approved Comfyplay devices.
         {:else if access === "password"}
-          Clients need the server password{vanilla ? "." : ", except YarmiplayTV devices you approved."}
+          Clients need the server password{vanilla ? "." : ", except Comfyplay devices you approved."}
           {#if !vanilla && snap.settings.syncplay.autoApprovePassword}
-            A YarmiplayTV device that joins with the password is added to that list.
+            A Comfyplay device that joins with the password is added to that list.
           {/if}
         {:else if access === "approved"}
-          Only YarmiplayTV devices you approve can join; official Syncplay clients are turned away.
+          Only Comfyplay devices you approve can join; official Syncplay clients are turned away.
         {:else}
           Anyone who knows the address can join.
         {/if}
@@ -189,7 +189,7 @@
         label="Approve devices that join with the password"
         hint={vanilla
           ? "Does nothing while vanilla Syncplay mode is on"
-          : "A YarmiplayTV device that enters the server password is added to the approved list, so next time it can join without the password"}
+          : "A Comfyplay device that enters the server password is added to the approved list, so next time it can join without the password"}
         checked={form.draft.autoApprovePassword}
         onchange={(v) => (form.draft.autoApprovePassword = v)}
       />
@@ -233,7 +233,7 @@
   <section class="card">
     <h2>Devices</h2>
     <p class="sub">
-      YarmiplayTV devices prove who they are with a key of their own. Compare the code with the one the device shows
+      Comfyplay devices prove who they are with a key of their own. Compare the code with the one the device shows
       before approving it.
     </p>
     {#if vanilla}
@@ -314,13 +314,13 @@
   </section>
 
   <section class="card">
-    <h2>YarmiplayTV extras</h2>
-    <p class="sub">Extra features for YarmiplayTV clients. Official Syncplay clients never see them.</p>
+    <h2>Comfyplay extras</h2>
+    <p class="sub">Extra features for Comfyplay clients. Official Syncplay clients never see them.</p>
     <Toggle
       label="Vanilla Syncplay mode"
       hint={access === "approved" && !vanilla
-        ? "Choose another way to join first: approved devices need YarmiplayTV features"
-        : "Behave exactly like the official Syncplay server. YarmiplayTV features such as approved devices, the file relay, voice chat, and Jellyfin and Plex sharing are off."}
+        ? "Choose another way to join first: approved devices need Comfyplay features"
+        : "Behave exactly like the official Syncplay server. Comfyplay features such as approved devices, the file relay, voice chat, and Jellyfin and Plex sharing are off."}
       disabled={access === "approved" && !vanilla}
       checked={vanilla}
       onchange={(v) => store.save((s) => (s.syncplay.vanillaMode = v))}
@@ -364,7 +364,7 @@
       <summary><h2>Advanced: web pages allowed to connect</h2></summary>
       <p class="sub">
         Browsers may join and stream from this server only from these pages (one per line). Native apps aren't affected.
-        tv.yarmiplay.com is the YarmiplayTV web app; the localhost entries are for developing it.
+        tv.yarmiplay.com is the Comfyplay web app; the localhost entries are for developing it.
       </p>
       <textarea rows="4" bind:value={origins.draft.text} spellcheck="false"></textarea>
       <div class="row buttons">

@@ -117,7 +117,7 @@ pub(crate) struct Shared {
 pub fn describe_bind_failure(port: u16, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AddrInUse {
         format!(
-            "EADDRINUSE: Syncplay port {port} is already in use. Voice uses this same port, so there is no extra voice port to open. Stop the other program or pick another port. ({e})"
+            "EADDRINUSE: Syncplay port {port} is already in use. Comfyplay Server cannot start this server while another program, including YarmiplayServerTV, is using that port. Stop the other program or pick another port. Voice uses this same port, so there is no extra voice port to open. ({e})"
         )
     } else {
         format!(
@@ -1375,6 +1375,18 @@ mod tests {
         let msg = describe_bind_failure(8999, &other);
         assert!(msg.contains("PermissionDenied"));
         assert!(msg.contains("no extra voice port"));
+    }
+
+    #[test]
+    fn occupied_syncplay_port_is_reported_without_panicking() {
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let err = bind_dual_stack(port).expect_err("the held port must fail");
+        assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
+        let msg = describe_bind_failure(port, &err);
+        assert!(msg.contains("already in use"));
+        assert!(msg.contains("YarmiplayServerTV"));
+        assert!(msg.contains(&port.to_string()));
     }
 
     async fn read_msg<R: AsyncRead + Unpin>(r: &mut BufReader<R>) -> Value {

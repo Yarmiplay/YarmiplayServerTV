@@ -24,7 +24,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
 $tauri = Join-Path $root "src-tauri"
 $version = (Get-Content "$tauri\tauri.conf.json" -Raw | ConvertFrom-Json).version
-$exe = "$tauri\target\release\yarmiplayservertv.exe"
+$exe = "$tauri\target\release\comfyplayserver.exe"
 $out = "$tauri\target\msix"
 $layout = "$out\layout"
 
@@ -53,12 +53,20 @@ foreach ($logo in "StoreLogo", "Square44x44Logo", "Square150x150Logo") {
 # taskbars look for lightunplated.
 Add-Type -AssemblyName System.Drawing
 $icon = [System.Drawing.Image]::FromFile("$tauri\icons\icon.png")
+# 16, 24 and 32 use the small-size Overlap 4 frames. Scaling the 512 px icon muddies the server tower.
+$small = @{ 16 = "16x16.png"; 24 = "24x24.png"; 32 = "32x32.png" }
 foreach ($size in 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256) {
     $bmp = New-Object System.Drawing.Bitmap $size, $size
     $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-    $g.DrawImage($icon, 0, 0, $size, $size)
+    if ($small.ContainsKey($size)) {
+        $frame = [System.Drawing.Image]::FromFile("$tauri\icons\$($small[$size])")
+        $g.DrawImage($frame, 0, 0, $size, $size)
+        $frame.Dispose()
+    } else {
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.DrawImage($icon, 0, 0, $size, $size)
+    }
     $g.Dispose()
     foreach ($alt in "", "_altform-unplated", "_altform-lightunplated") {
         $bmp.Save("$layout\Assets\Square44x44Logo.targetsize-$size$alt.png", [System.Drawing.Imaging.ImageFormat]::Png)

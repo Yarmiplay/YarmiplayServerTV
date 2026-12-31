@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "YarmiplayServerTV",
-  "version": "2.2.3",
-  "identifier": "com.yarmiplay.servertv",
+  "productName": "Comfyplay Server",
+  "version": "2.3.0",
+  "identifier": "com.comfyplay.server",
+  "mainBinaryName": "comfyplayserver",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -14,14 +15,14 @@
     "windows": [
       {
         "label": "main",
-        "title": "YarmiplayServerTV",
+        "title": "Comfyplay Server",
         "width": 1080,
         "height": 740,
         "minWidth": 820,
         "minHeight": 560,
         "visible": false,
         "center": true,
-        "backgroundColor": "#0E1116"
+        "backgroundColor": "#100C16"
       }
     ],
     "security": {
@@ -41,7 +42,7 @@
     "active": true,
     "targets": ["msi", "nsis", "dmg", "app", "deb", "appimage"],
     "category": "Video",
-    "shortDescription": "Syncplay + Jellyfin server for YarmiplayTV",
+    "shortDescription": "Syncplay + Jellyfin server for Comfyplay",
     "longDescription": "Runs a Syncplay server and a Jellyfin server from the system tray, with optional UPnP port forwarding and Let's Encrypt certificates for a DuckDNS domain.",
     "copyright": "© 2026 Yarmiplay",
     "publisher": "Yarmiplay",
@@ -57,7 +58,9 @@
     ],
     "windows": {
       "wix": {
-        "upgradeCode": "6f3e2b1c-8d4a-4f7e-9b2c-5a1d3e7f9c42"
+        "upgradeCode": "ce665e25-f476-466a-8a08-e78320ba60fe",
+        "fragmentPaths": ["./windows/autostart.wxs"],
+        "componentRefs": ["YarmiAutostartCleanup"]
       },
       "nsis": {
         "installMode": "currentUser",

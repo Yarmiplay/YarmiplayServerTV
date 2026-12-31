@@ -22,7 +22,7 @@
   const certs = useDraft(() => ({ certPath: snap.settings.jellyfin.certPath, keyPath: snap.settings.jellyfin.keyPath }));
 
   // First-run setup
-  let setupName = $state("YarmiplayServerTV");
+  let setupName = $state("Comfyplay Server");
   let setupUser = $state("");
   let setupPass = $state("");
   let setupPass2 = $state("");
@@ -265,7 +265,7 @@
   {#if needsSetup}
     <section class="card setup">
       <h2>Set up Jellyfin</h2>
-      <p class="sub">Create the administrator account. You use it to sign in to Jellyfin from YarmiplayTV.</p>
+      <p class="sub">Create the administrator account. You use it to sign in to Jellyfin from Comfyplay.</p>
       <form
         onsubmit={(e) => {
           e.preventDefault();
@@ -398,7 +398,7 @@
       label="Share with Syncplay users"
       hint={snap.settings.syncplay.vanillaMode
         ? "Off in vanilla Syncplay mode"
-        : "People on your Syncplay server can add this Jellyfin in YarmiplayTV with one tap, signed in as a hidden guest account that can watch but not change anything"}
+        : "People on your Syncplay server can add this Jellyfin in Comfyplay with one tap, signed in as a hidden guest account that can watch but not change anything"}
       disabled={snap.settings.syncplay.vanillaMode}
       checked={snap.settings.jellyfin.shareWithSyncplay && !snap.settings.syncplay.vanillaMode}
       onchange={(v) => store.save((s) => (s.jellyfin.shareWithSyncplay = v))}

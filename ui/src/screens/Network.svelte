@@ -74,7 +74,7 @@
     <h1>Network</h1>
     <p class="muted">
       Everything here is optional. On your own network, friends can always connect with the LAN address without
-      encryption; YarmiplayTV finds this PC at home and connects encrypted on its own.
+      encryption; Comfyplay finds this PC at home and connects encrypted on its own.
     </p>
   </header>
 
@@ -223,7 +223,7 @@
     <h2>Watch in a browser</h2>
     {#if watchUrl}
       <p class="sub">
-        Anyone with this link can open YarmiplayTV in their browser and join the room (they still need your approval or
+        Anyone with this link can open Comfyplay in their browser and join the room (they still need your approval or
         the password, as on any device).
       </p>
       <label class="field room">Room<input bind:value={room} placeholder="lobby" /></label>

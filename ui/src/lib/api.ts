@@ -6,10 +6,10 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 export const inApp = isTauri();
 
 const NOT_SIGNED_IN =
-  "This browser isn't signed in to YarmiplayServerTV. Use \"Open in Browser\" in the tray icon menu to open the control panel.";
-const UNREACHABLE = "Could not reach YarmiplayServerTV. Make sure the app is running.";
+  "This browser isn't signed in to Comfyplay Server. Use \"Open in Browser\" in the tray icon menu to open the control panel.";
+const UNREACHABLE = "Could not reach Comfyplay Server. Make sure the app is running.";
 export const BROWSER_OFF =
-  "Browser access was turned off. To use the control panel here again, turn it back on from the Dashboard in the YarmiplayServerTV window, then choose \"Open in Browser\" in the tray icon menu.";
+  "Browser access was turned off. To use the control panel here again, turn it back on from the Dashboard in the Comfyplay Server window, then choose \"Open in Browser\" in the tray icon menu.";
 
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (inApp) return tauriInvoke<T>(command, args);
@@ -55,7 +55,7 @@ export async function subscribe(on: EventHandlers): Promise<void> {
   };
   events.onerror = () => {
     if (events.readyState === EventSource.CLOSED) on.connection(NOT_SIGNED_IN);
-    else on.connection("Lost the connection to YarmiplayServerTV. Reconnecting…");
+    else on.connection("Lost the connection to Comfyplay Server. Reconnecting…");
   };
 }
 
@@ -80,7 +80,7 @@ export interface SyncplaySettings {
   /** Used in the two password modes only. */
   password: string;
   /**
-   * In "password or approved devices" mode, add a YarmiplayTV device to the approved list when it
+   * In "password or approved devices" mode, add a Comfyplay device to the approved list when it
    * joins with the password. On by default.
    */
   autoApprovePassword: boolean;
@@ -92,7 +92,7 @@ export interface SyncplaySettings {
   maxChatMessageLength: number;
   maxUsernameLength: number;
   upnp: boolean;
-  /** Exactly like the official server: no YarmiplayTV extensions, relay or Jellyfin sharing. */
+  /** Exactly like the official server: no Comfyplay extensions, relay or Jellyfin sharing. */
   vanillaMode: boolean;
   fileRelay: boolean;
   /** Built-in yv1 relay (default) or optional Discord Application Lobbies. */
@@ -199,6 +199,12 @@ export interface UpdateSettings {
   intervalMinutes: number;
 }
 
+export type ThemeName = "lilac" | "classic";
+
+export interface UiSettings {
+  theme: ThemeName | string;
+}
+
 export interface Settings {
   syncplay: SyncplaySettings;
   jellyfin: JellyfinSettings;
@@ -206,6 +212,7 @@ export interface Settings {
   tls: TlsSettings;
   browser: BrowserSettings;
   updates: UpdateSettings;
+  ui: UiSettings;
 }
 
 export interface UpdateStatus {

@@ -22,6 +22,35 @@ pub struct Settings {
     pub tls: TlsSettings,
     pub browser: BrowserSettings,
     pub updates: UpdateSettings,
+    pub ui: UiSettings,
+}
+
+/// Control-panel colours. Lilac is the default; Classic keeps the previous blue look.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UiSettings {
+    pub theme: String,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            theme: default_theme(),
+        }
+    }
+}
+
+pub fn default_theme() -> String {
+    "lilac".into()
+}
+
+pub fn normalize_theme(theme: &str) -> String {
+    match theme {
+        "classic" | "blue" => "classic".into(),
+        // "noire" is the app's previous name for this palette.
+        "lilac" | "noire" => "lilac".into(),
+        _ => default_theme(),
+    }
 }
 
 /// Minutes between automatic update checks. The control panel offers these.
@@ -443,7 +472,24 @@ impl Settings {
         if !has_access && !s.syncplay.password.is_empty() {
             s.syncplay.access = SyncplayAccess::Password;
         }
-        Ok(s)
+        Ok(s.normalized())
+    }
+
+    pub fn normalized(mut self) -> Self {
+        self.ui.theme = normalize_theme(&self.ui.theme);
+        self
+    }
+
+    /// Test build: keep copied ports, passwords and devices, but leave every
+    /// server off so this copy does not bind the ports YarmiplayServerTV holds.
+    pub fn leave_servers_off_after_copy(&mut self) {
+        self.syncplay.enabled = false;
+        self.jellyfin.enabled = false;
+        self.plex.enabled = false;
+        self.tls.enabled = false;
+        self.syncplay.upnp = false;
+        self.jellyfin.upnp = false;
+        self.plex.upnp = false;
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -531,7 +577,7 @@ impl Settings {
 
 /// Printed by `--help`. Voice uses the Syncplay port; there is no second port.
 pub const HELP: &str = "\
-YarmiplayServerTV
+Comfyplay Server
 
 Voice chat is relayed on the Syncplay port (default 8999). There is no extra
 voice port to open. The Voice page in the app sets the same switch, plus the
@@ -550,6 +596,7 @@ are optional and need the host's own Discord Application ID.
       Voice still uses the Syncplay port, no extra port to open.
 
   YARMIPLAYSERVERTV_HOME=<folder>
+  COMFYPLAY_SERVER_HOME=<folder>
       Keep settings and data in that folder.
 ";
 
@@ -632,6 +679,62 @@ mod tests {
         assert!(s.syncplay.auto_approve_password);
         assert_eq!(s.syncplay.relay_cache_gb, 10);
         assert!(!s.jellyfin.share_with_syncplay);
+        assert_eq!(s.ui.theme, "lilac");
+    }
+
+    #[test]
+    fn theme_defaults_to_lilac_and_keeps_classic() {
+        assert_eq!(Settings::default().ui.theme, "lilac");
+        let classic = Settings::parse(r#"{"ui":{"theme":"classic"}}"#).unwrap();
+        assert_eq!(classic.ui.theme, "classic");
+        let blue = Settings::parse(r#"{"ui":{"theme":"blue"}}"#).unwrap();
+        assert_eq!(blue.ui.theme, "classic");
+        let noire = Settings::parse(r#"{"ui":{"theme":"noire"}}"#).unwrap();
+        assert_eq!(noire.ui.theme, "lilac");
+        let unknown = Settings::parse(r#"{"ui":{"theme":"neon"}}"#).unwrap();
+        assert_eq!(unknown.ui.theme, "lilac");
+        let css = include_str!("../../ui/src/app.css");
+        let lilac = css.split("[data-theme=\"classic\"]").next().unwrap();
+        for color in [
+            "#100c16", "#1a1522", "#261e33", "#a970ff", "#12051f", "#e8ecf2", "#9aa4b2", "#4cc38a",
+            "#ffb74d", "#ef5350",
+        ] {
+            assert!(lilac.contains(color), "Lilac is missing {color}");
+        }
+        assert!(lilac.contains("color-mix(in srgb, var(--card-high)"));
+        assert!(!lilac.contains("#101426") && !lilac.contains("#b98be6"));
+        let classic_css = css.split("[data-theme=\"classic\"]").nth(1).unwrap();
+        assert!(classic_css.contains("#3da5f4"));
+        let page = include_str!("../../ui/index.html");
+        assert!(page.contains("comfyplay.theme"));
+        assert!(page.contains("logo.svg"));
+        let logo = include_str!("../../ui/src/assets/logo.svg");
+        assert!(logo.contains("id=\"server-front\""));
+        assert!(logo.contains("id=\"prism-top\""));
+        let site_logo = include_str!("../../assets/logo.svg");
+        assert_eq!(logo, site_logo);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        classic.save(&path).unwrap();
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.ui.theme, "classic");
+    }
+
+    #[test]
+    fn copied_servers_stay_off_for_the_side_by_side_test_build() {
+        let mut s = Settings::default();
+        s.syncplay.enabled = true;
+        s.syncplay.port = 9001;
+        s.syncplay.password = "keep".into();
+        s.jellyfin.enabled = true;
+        s.plex.enabled = true;
+        s.tls.enabled = true;
+        s.syncplay.upnp = true;
+        s.leave_servers_off_after_copy();
+        assert!(!s.syncplay.enabled && !s.jellyfin.enabled && !s.plex.enabled && !s.tls.enabled);
+        assert!(!s.syncplay.upnp);
+        assert_eq!(s.syncplay.port, 9001);
+        assert_eq!(s.syncplay.password, "keep");
     }
 
     #[test]

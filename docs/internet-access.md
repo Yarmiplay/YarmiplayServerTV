@@ -1,4 +1,4 @@
-# YarmiplayServerTV Internet Access Guide
+# Comfyplay Server Internet Access Guide
 
 This guide explains how to make your **Syncplay server** and **Jellyfin media server** securely accessible to friends and family outside your home network.
 
@@ -36,7 +36,7 @@ Your home router creates a private Local Area Network (LAN). Devices inside your
 
 However, people outside your home network connect over the public internet to your router's external IP address. Because routers protect private devices with a Network Address Translation (NAT) firewall, incoming connection requests from friends will be dropped unless your router knows where to forward them.
 
-YarmiplayServerTV gives you two straightforward ways to open these connections:
+Comfyplay Server gives you two straightforward ways to open these connections:
 1. **Automatic:** UPnP (Universal Plug and Play) port forwarding handled entirely by the app.
 2. **Manual:** Adding port forwarding rules in your router's administration web panel.
 
@@ -46,7 +46,7 @@ YarmiplayServerTV gives you two straightforward ways to open these connections:
 
 ### Default ports
 
-YarmiplayServerTV utilizes the following ports:
+Comfyplay Server utilizes the following ports:
 
 | Service | Port | Protocol | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -60,12 +60,12 @@ YarmiplayServerTV utilizes the following ports:
 
 ### Automatic forwarding with UPnP
 
-Universal Plug and Play (UPnP) allows YarmiplayServerTV to request port forwarding rules directly from your router without manual configuration:
+Universal Plug and Play (UPnP) allows Comfyplay Server to request port forwarding rules directly from your router without manual configuration:
 
-1. Open the YarmiplayServerTV control panel. The **Dashboard** has a UPnP toggle for each server that is on; the **Network** page has the same per-server switches.
+1. Open the Comfyplay Server control panel. The **Dashboard** has a UPnP toggle for each server that is on; the **Network** page has the same per-server switches.
 2. Switch **UPnP** on for the servers you want to reach from outside. The app will communicate with your router and display a confirmation with your public IP address.
 
-YarmiplayServerTV monitors active mappings every 10 minutes to verify they remain open. When you close the app or switch UPnP off, the app automatically tells your router to remove the forwarded rules.
+Comfyplay Server monitors active mappings every 10 minutes to verify they remain open. When you close the app or switch UPnP off, the app automatically tells your router to remove the forwarded rules.
 
 ### Manual port forwarding in your router
 
@@ -113,7 +113,7 @@ DuckDNS is a free dynamic DNS service that gives you a fixed web address (such a
 1. Visit [duckdns.org](https://www.duckdns.org) and log in with your preferred account.
 2. Under **Domains**, pick a subdomain name (for example, `myfamilytv`) and click **Add domain**.
 3. Copy your unique **DuckDNS Token** displayed at the top of the DuckDNS webpage.
-4. In YarmiplayServerTV, go to the **Network** page and switch on **Use a domain and HTTPS**.
+4. In Comfyplay Server, go to the **Network** page and switch on **Use a domain and HTTPS**.
 5. Select **DuckDNS** as the domain type, enter your domain name (`myfamilytv.duckdns.org`), and click **Save**.
 6. Paste your DuckDNS Token into the token box and click **Save token**.
 
@@ -126,7 +126,7 @@ The app immediately performs a Let's Encrypt DNS challenge:
 
 ### Automatic certificate renewals
 
-Let's Encrypt certificates are valid for 90 days. YarmiplayServerTV automatically monitors certificate expiration and renews your certificate halfway through its lifetime (at roughly 45 days). Both Syncplay and Jellyfin automatically reload the new certificate without requiring a server restart.
+Let's Encrypt certificates are valid for 90 days. Comfyplay Server automatically monitors certificate expiration and renews your certificate halfway through its lifetime (at roughly 45 days). Both Syncplay and Jellyfin automatically reload the new certificate without requiring a server restart.
 
 ---
 
@@ -145,7 +145,7 @@ If you own a domain name (such as `stream.example.com`), you can use it instead 
 ### HTTP-01 validation on port 80
 
 Because Let's Encrypt needs to verify that you control your custom domain, it performs an HTTP-01 challenge over standard **port 80**:
-1. When you click **Save**, YarmiplayServerTV briefly opens an internal ACME listener on port `80`.
+1. When you click **Save**, Comfyplay Server briefly opens an internal ACME listener on port `80`.
 2. Port 80 must be forwarded to this computer (if UPnP is enabled, the app forwards port 80 automatically during issuance and renewal).
 3. Once the certificate is validated and issued, the listener on port 80 shuts down immediately.
 
@@ -168,8 +168,8 @@ sudo sysctl net.ipv4.ip_unprivileged_port_start=80
 
 Many home routers do not support **NAT loopback** (hairpinning). This means that typing your public DuckDNS address while connected to your home Wi-Fi might fail because the router refuses to bounce packets back into the local network.
 
-YarmiplayServerTV handles this seamlessly:
-- **YarmiplayTV LAN Discovery:** YarmiplayTV clients broadcast a UDP discovery packet on your Syncplay port. YarmiplayServerTV replies with its local network IP.
+Comfyplay Server handles this seamlessly:
+- **YarmiplayTV LAN Discovery:** YarmiplayTV clients broadcast a UDP discovery packet on your Syncplay port. Comfyplay Server replies with its local network IP.
 - The player connects locally over your high-speed home network, yet verifies the connection against the public DuckDNS certificate so encryption remains completely intact.
 
 ### Direct IPv6 routing
@@ -181,7 +181,7 @@ If your internet provider offers IPv6, toggle on **Publish IPv6 too** on the Net
 For browser viewing at home when your router lacks NAT loopback:
 1. Create a second DuckDNS subdomain (for example `myfamilytv-lan`).
 2. On the **Network** page, enter it under **LAN name for browsers**.
-3. YarmiplayServerTV will point this second name directly at your computer's local IP address and add it to your TLS certificate.
+3. Comfyplay Server will point this second name directly at your computer's local IP address and add it to your TLS certificate.
 4. Friends opening a browser at home can join without passing traffic through the outside internet.
 
 ---

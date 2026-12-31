@@ -122,7 +122,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
-        .tooltip("YarmiplayServerTV")
+        .tooltip("Comfyplay Server")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
@@ -305,6 +305,6 @@ pub fn update(app: &AppHandle, snap: &Snapshot) {
     let _ = items.update.set_text(text);
     let _ = items.update.set_enabled(enabled);
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_tooltip(Some(format!("YarmiplayServerTV — {line}")));
+        let _ = tray.set_tooltip(Some(format!("Comfyplay Server — {line}")));
     }
 }

@@ -38,10 +38,10 @@ const CSRF_HEADER: &str = "x-ystv";
 const LINK_TTL: Duration = Duration::from_secs(120);
 const CSP: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
                    script-src 'self'; connect-src 'self'; frame-ancestors 'none'";
-const EXPIRED_PAGE: &str = "<!doctype html><meta charset=utf-8><title>YarmiplayServerTV</title>\
-    <body style=\"font-family:system-ui;background:#0E1116;color:#E6E9EF;padding:3em\">\
+const EXPIRED_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Comfyplay Server</title>\
+    <body style=\"font-family:system-ui;background:#100C16;color:#E8ECF2;padding:3em\">\
     <h2>This link has expired</h2><p>Open the control panel in your browser again from the \
-    YarmiplayServerTV tray icon (Open in Browser).</p>";
+    Comfyplay Server tray icon (Open in Browser).</p>";
 
 #[derive(Clone)]
 struct Push {

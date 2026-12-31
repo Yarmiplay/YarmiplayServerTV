@@ -11,9 +11,23 @@ class AppStore {
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   #saveChain: Promise<void> = Promise.resolve();
 
+  applyTheme(theme: string | undefined) {
+    const name = theme === "classic" || theme === "blue" ? "classic" : "lilac";
+    // Saved keys stay "lilac" and "classic". A stored "noire" or "blue" still opens the matching palette.
+    document.documentElement.dataset.theme = name;
+    try {
+      localStorage.setItem("comfyplay.theme", name);
+    } catch {
+      /* the settings file is the source of truth */
+    }
+  }
+
   async init() {
     await subscribe({
-      status: (snap) => (this.snap = snap),
+      status: (snap) => {
+        this.snap = snap;
+        this.applyTheme(snap.settings.ui?.theme);
+      },
       log: (line) => {
         const next = this.logs.length >= MAX_LOGS ? this.logs.slice(-MAX_LOGS + 1) : this.logs.slice();
         next.push(line);
@@ -28,6 +42,7 @@ class AppStore {
 
   async reload() {
     this.snap = await api.getState();
+    this.applyTheme(this.snap.settings.ui?.theme);
     this.logs = await api.getLogs();
   }
 
@@ -45,6 +60,7 @@ class AppStore {
       change(next);
       try {
         this.snap = await api.updateSettings(next);
+        this.applyTheme(this.snap.settings.ui?.theme);
         if (okText) this.notify(okText);
         return true;
       } catch (e) {

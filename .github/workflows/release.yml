@@ -57,6 +57,11 @@ jobs:
       - id: version
         name: Check the tag against the app version
         run: |
+          ident=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['identifier'])")
+          if [ "$ident" = "com.comfyplay.server" ]; then
+            echo "::error::This is the side-by-side Comfyplay Server test build. It must not publish a release or update the live updater manifest."
+            exit 1
+          fi
           version=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
           echo "app version $version"
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
@@ -79,7 +84,7 @@ jobs:
           fi
           names=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts" --jq '[.artifacts[].name] | join(" ")')
           echo "Build run $run_id artifacts: $names"
-          need="yarmiplayservertv-windows yarmiplayservertv-macos yarmiplayservertv-linux updater-macos windows-store-msix"
+          need="comfyplayserver-windows comfyplayserver-macos comfyplayserver-linux updater-macos windows-store-msix"
           for n in $need; do
             if ! echo " $names " | grep -q " $n "; then
               echo "Build run $run_id has no $n; this release will compile."
@@ -107,10 +112,10 @@ jobs:
         run: |
           set -euo pipefail
           id="${{ needs.prepare.outputs.build-run-id }}"
-          gh run download "$id" -R "$GITHUB_REPOSITORY" -n yarmiplayservertv-windows -D windows
-          gh run download "$id" -R "$GITHUB_REPOSITORY" -n yarmiplayservertv-macos -D macos
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n comfyplayserver-windows -D windows
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n comfyplayserver-macos -D macos
           gh run download "$id" -R "$GITHUB_REPOSITORY" -n updater-macos -D updater
-          gh run download "$id" -R "$GITHUB_REPOSITORY" -n yarmiplayservertv-linux -D linux
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n comfyplayserver-linux -D linux
           gh run download "$id" -R "$GITHUB_REPOSITORY" -n windows-store-msix -D msix
           mkdir -p macos-out
           mv macos/* updater/* macos-out/
@@ -344,7 +349,7 @@ jobs:
               --config '{"bundle":{"createUpdaterArtifacts":true}}'
             b=src-tauri/target/universal-apple-darwin/release/bundle
             cp "$b"/dmg/*.dmg out/
-            cp "$b"/macos/*.app.tar.gz "out/YarmiplayServerTV_${version}_universal.app.tar.gz"
+            cp "$b"/macos/*.app.tar.gz "out/Comfyplay Server_${version}_universal.app.tar.gz"
           else
             npx tauri build --bundles deb,appimage
             b=src-tauri/target/release/bundle
@@ -403,7 +408,7 @@ jobs:
         run: |
           $msi = Get-Item signed\*.msi
           Start-Process msiexec -Wait -ArgumentList "/a `"$($msi.FullName)`" /qn TARGETDIR=`"$env:RUNNER_TEMP\msi`""
-          $files = @(Get-Item signed\*.msi, signed\*.exe) + @(Get-ChildItem "$env:RUNNER_TEMP\msi" -Recurse -Filter yarmiplayservertv.exe)
+          $files = @(Get-Item signed\*.msi, signed\*.exe) + @(Get-ChildItem "$env:RUNNER_TEMP\msi" -Recurse -Filter comfyplayserver.exe)
           if ($files.Count -ne 3) { throw "expected the .msi, the .exe and the app inside the .msi, found $($files.Count) files" }
           foreach ($file in $files) {
             $sig = Get-AuthenticodeSignature $file.FullName

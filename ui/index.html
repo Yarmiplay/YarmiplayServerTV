@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>YarmiplayServerTV</title>
+    <title>Comfyplay Server</title>
+    <link rel="icon" href="./src/assets/logo.svg" type="image/svg+xml" />
+    <script>
+      try {
+        var theme = localStorage.getItem("comfyplay.theme");
+        document.documentElement.dataset.theme = theme === "classic" || theme === "blue" ? "classic" : "lilac";
+      } catch (e) {
+        document.documentElement.dataset.theme = "lilac";
+      }
+    </script>
   </head>
   <body>
     <div id="app"></div>

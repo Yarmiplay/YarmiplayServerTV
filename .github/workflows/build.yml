@@ -122,7 +122,7 @@ jobs:
 
   # Windows and Linux installers. macOS is the three jobs below so the universal bundle can
   # depend on both architectures without waiting on Windows. The download page uses the
-  # yarmiplayservertv- artifact names.
+  # comfyplayserver- artifact names.
   package:
     strategy:
       fail-fast: false
@@ -137,7 +137,7 @@ jobs:
             # Installers plus the exe the MSIX step wraps. Not the dependency tree.
             linked: |
               src-tauri/target/release/bundle
-              src-tauri/target/release/yarmiplayservertv.exe
+              src-tauri/target/release/comfyplayserver.exe
           - os: ubuntu-22.04
             name: linux
             args: --bundles deb,appimage
@@ -202,7 +202,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: yarmiplayservertv-${{ matrix.name }}
+          name: comfyplayserver-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
 
@@ -248,7 +248,7 @@ jobs:
       - id: linked
         uses: actions/cache@v4
         with:
-          path: src-tauri/target/x86_64-apple-darwin/release/yarmiplayservertv
+          path: src-tauri/target/x86_64-apple-darwin/release/comfyplayserver
           key: bin-v2-macos-x64-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
       - run: npm ci
       - name: Build
@@ -257,7 +257,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: macos-x64-bin
-          path: src-tauri/target/x86_64-apple-darwin/release/yarmiplayservertv
+          path: src-tauri/target/x86_64-apple-darwin/release/comfyplayserver
           if-no-files-found: error
           retention-days: 1
 
@@ -281,7 +281,7 @@ jobs:
       - id: linked
         uses: actions/cache@v4
         with:
-          path: src-tauri/target/aarch64-apple-darwin/release/yarmiplayservertv
+          path: src-tauri/target/aarch64-apple-darwin/release/comfyplayserver
           key: bin-v2-macos-arm-${{ hashFiles('ui/**', 'src-tauri/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'svelte.config.js', 'tsconfig.json') }}
       - run: npm ci
       - name: Build
@@ -290,7 +290,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: macos-arm-bin
-          path: src-tauri/target/aarch64-apple-darwin/release/yarmiplayservertv
+          path: src-tauri/target/aarch64-apple-darwin/release/comfyplayserver
           if-no-files-found: error
           retention-days: 1
 
@@ -337,11 +337,11 @@ jobs:
         run: |
           set -euo pipefail
           npm ci
-          test -f src-tauri/target/aarch64-apple-darwin/release/yarmiplayservertv
-          test -f src-tauri/target/x86_64-apple-darwin/release/yarmiplayservertv
+          test -f src-tauri/target/aarch64-apple-darwin/release/comfyplayserver
+          test -f src-tauri/target/x86_64-apple-darwin/release/comfyplayserver
           bash scripts/ci_bundle_prebuilt.sh --target universal-apple-darwin --bundles app,dmg \
             --config '{"bundle":{"createUpdaterArtifacts":true}}'
-          info=$(lipo -info src-tauri/target/universal-apple-darwin/release/yarmiplayservertv)
+          info=$(lipo -info src-tauri/target/universal-apple-darwin/release/comfyplayserver)
           echo "$info"
           echo "$info" | grep -q x86_64
           echo "$info" | grep -q arm64
@@ -352,11 +352,11 @@ jobs:
           b=src-tauri/target/universal-apple-darwin/release/bundle
           version=$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
           cp "$b"/dmg/*.dmg out/
-          cp "$b"/macos/*.app.tar.gz "updater/YarmiplayServerTV_${version}_universal.app.tar.gz"
+          cp "$b"/macos/*.app.tar.gz "updater/Comfyplay Server_${version}_universal.app.tar.gz"
           ls -l out updater
       - uses: actions/upload-artifact@v7
         with:
-          name: yarmiplayservertv-macos
+          name: comfyplayserver-macos
           path: out/*.dmg
           if-no-files-found: error
       - uses: actions/upload-artifact@v7

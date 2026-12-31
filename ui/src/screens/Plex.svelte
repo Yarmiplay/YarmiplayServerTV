@@ -246,7 +246,7 @@
         label="Share with Syncplay users"
         hint={vanilla
           ? "Off in vanilla Syncplay mode"
-          : "People on your Syncplay server can ask for your Plex in YarmiplayTV. Each one gets a Plex friend invite to the libraries you pick, which they accept with their own Plex account."}
+          : "People on your Syncplay server can ask for your Plex in Comfyplay. Each one gets a Plex friend invite to the libraries you pick, which they accept with their own Plex account."}
         disabled={vanilla}
         checked={sharing}
         onchange={(v) => store.save((s) => (s.plex.shareWithSyncplay = v))}

@@ -48,7 +48,7 @@
   <aside>
     <div class="brand">
       <img src={logo} alt="" width="40" height="40" />
-      <div class="title">Yarmiplay<span>ServerTV</span></div>
+      <div class="title">Comfyplay<span>Server</span></div>
     </div>
     <nav>
       {#each nav as item, i (item.id)}

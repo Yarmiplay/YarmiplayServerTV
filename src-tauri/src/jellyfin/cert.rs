@@ -196,7 +196,7 @@ pub fn probe_http_port(port: u16) -> Result<(), String> {
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => Err(format!(
-            "EADDRINUSE: Jellyfin plain HTTP port {port} is already in use. Stop the other program or pick another port."
+            "EADDRINUSE: Jellyfin plain HTTP port {port} is already in use. Comfyplay Server cannot start Jellyfin while another program, including YarmiplayServerTV, is using that port. Stop the other program or pick another port."
         )),
         Err(e) => Err(format!("Jellyfin plain HTTP port {port}: {e}")),
     }
@@ -244,6 +244,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let err = probe_http_port(port).unwrap_err();
         assert!(err.contains("already in use"));
+        assert!(err.contains("YarmiplayServerTV"));
         assert!(err.contains(&port.to_string()));
     }
 

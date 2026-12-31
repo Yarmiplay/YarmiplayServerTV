@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Starts an installed YarmiplayServerTV headless (Xvfb and a private D-Bus session) with the Syncplay server on,
+# Starts an installed Comfyplay Server headless (Xvfb and a private D-Bus session) with the Syncplay server on,
 # then joins it with scripts/fake_peer.py. With SMOKE_JELLYFIN=1 it also switches Jellyfin on and waits for its
 # health endpoint, which checks the Jellyfin built into the snap.
 #
-#   SMOKE_HOME=~/smoke packaging/linux/smoke-test.sh yarmiplayservertv
+#   SMOKE_HOME=~/smoke packaging/linux/smoke-test.sh comfyplayserver
 #
 # The app gets SMOKE_HOME as YARMIPLAYSERVERTV_HOME (snap-smoke-test.sh passes it into the snap). FAKE_PEER is the
 # path of scripts/fake_peer.py when this script runs from a copy. It starts a private D-Bus session unless
@@ -27,6 +27,7 @@ printf '{"syncplay":{"enabled":true,"port":%d},"jellyfin":{"enabled":%s,"httpPor
 
 log=$(mktemp)
 export YARMIPLAYSERVERTV_HOME="$home"
+export COMFYPLAY_SERVER_HOME="$home"
 bus=(dbus-run-session --)
 if [ "${SMOKE_SESSION_BUS:-0}" = 1 ]; then bus=(); fi
 setsid "${bus[@]}" xvfb-run -a "$@" --minimized > "$log" 2>&1 &

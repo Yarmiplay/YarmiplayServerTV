@@ -112,9 +112,13 @@ impl Updates {
     }
 }
 
+/// This branch is a side-by-side test build. It must not replace itself with
+/// the live GitHub release (currently older than 2.3.0) or nag about updates.
+pub const TEST_BUILD: bool = true;
+
 /// Store and package-manager copies mustn't update themselves around their store.
 pub fn supported() -> bool {
-    !tauri::is_dev() && crate::paths::managed_by().is_none()
+    !TEST_BUILD && !tauri::is_dev() && crate::paths::managed_by().is_none()
 }
 
 fn managed_error() -> Option<String> {
@@ -383,14 +387,24 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn windows_installer_hook_upgrades_the_msi_and_keeps_settings() {
+    fn windows_installer_hook_leaves_the_old_msi_and_settings() {
         let text = include_str!("../windows/hooks.nsh");
-        assert!(text.contains("6F3E2B1C-8D4A-4F7E-9B2C-5A1D3E7F9C42"));
-        assert!(text.contains("msiexec.exe /x"));
-        assert!(text.contains("IfSilent"));
-        assert!(text.to_ascii_lowercase().contains("appdata"));
+        assert!(!text.contains("6F3E2B1C-8D4A-4F7E-9B2C-5A1D3E7F9C42"));
+        assert!(!text.contains("msiexec.exe /x"));
+        assert!(!text.contains("YarmiRemoveMsi"));
+        assert!(text.contains("installer-progress.bmp"));
+        assert!(text.contains("comfyplay-installer-progress.bmp"));
+        assert!(!text.contains("#101426") && !text.contains("#B98BE6"));
+        let banner = include_str!("../windows/installer-progress.svg");
+        assert!(banner.contains("Installing Comfyplay Server"));
         let lower = text.to_ascii_lowercase();
         assert!(!lower.contains("rmdir") && !lower.contains("delete \"$appdata"));
+    }
+
+    #[test]
+    fn test_build_does_not_offer_updates() {
+        assert!(super::TEST_BUILD);
+        assert!(!super::supported());
     }
 
     #[test]
