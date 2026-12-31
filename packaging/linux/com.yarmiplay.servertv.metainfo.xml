@@ -77,6 +77,11 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="2.2.4" date="2026-12-31">
+      <description>
+        <p>Start with Windows now follows the current install location after an upgrade or a folder change, and uninstall removes that startup entry.</p>
+      </description>
+    </release>
     <release version="2.2.3" date="2026-12-24">
       <description>
         <p>Turning Plex off no longer takes away the access of people you invited; signing out does, and asks first. DuckDNS no longer gets a private router address, errors go away once fixed, undoing a sort keeps the files where you put them, and the Network dot shows failed port forwards.</p>
